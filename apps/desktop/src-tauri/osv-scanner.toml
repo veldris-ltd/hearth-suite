@@ -43,3 +43,13 @@ Suite's own crates now use block-buffer 0.12.1 (sha2 0.11, hmac 0.13, hkdf
 the shipped binary; its callback is sha2's own compression function, which
 cannot panic. Re-review when Tauri releases a codegen on sha2 0.11.
 """
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-04-30
+reason = """
+chrono is unmaintained (no vulnerability). It is listed in this Cargo.lock only
+as an optional dependency of serde_with that no crate here enables;
+`cargo tree -i chrono --target all` is empty, so chrono is never compiled into
+the desktop binary.
+"""

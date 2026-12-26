@@ -32,6 +32,10 @@ on:
         description: Publish a beta build to the beta feed
         type: boolean
         default: false
+      e2e:
+        description: Install the build on a clean runner and run the Windows journeys (P12.3)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -155,4 +159,37 @@ jobs:
             dist/*.sha256
             dist/*.json
           if-no-files-found: error
+          retention-days: 14
+
+  # P12.3 (AC-WIN-2, AC-WIN-5, AC-WIN-6): install the MSI just built on a fresh
+  # runner, run the journeys in apps/e2e/windows against the installed app with
+  # internet access blocked and audited, then uninstall and check for key
+  # material left in the clear. Manual only, like the build, to keep CI usage
+  # down; screenshots, logs and summary.md are kept for 14 days.
+  windows-e2e:
+    name: windows e2e (${{ inputs.channel }})
+    needs: windows-test-build
+    if: inputs.e2e
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: hearth-suite-windows-${{ inputs.channel }}-${{ github.run_number }}
+          path: dist
+      - name: Install tauri-driver
+        run: cargo install --locked tauri-driver --version 2.2.0
+      - name: Run the Windows journeys
+        shell: pwsh
+        run: |
+          $msi = Get-ChildItem dist -Filter *.msi | Select-Object -First 1
+          ./apps/e2e/windows/run-windows.ps1 -Msi $msi.FullName -Out e2e-out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-e2e-${{ inputs.channel }}-${{ github.run_number }}
+          path: e2e-out/
+          if-no-files-found: warn
           retention-days: 14

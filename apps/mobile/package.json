@@ -26,6 +26,6 @@
   },
   "devDependencies": {
     "@capacitor/cli": "6.2.1",
-    "vite": "^6.4.5"
+    "vite": "^6.4.6"
   }
 }

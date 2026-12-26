@@ -439,6 +439,9 @@ export class Records {
         class: field.datatype === "bool" ? cls.checkbox : cls.input,
         type: inputType(field.datatype),
         name: field.name,
+        // The visible label is a sibling, not linked to the input, so give the
+        // input its field name as its accessible name (WCAG 2.1 1.3.1, 4.1.2).
+        "aria-label": field.name,
       }) as HTMLInputElement;
       const value = computed ? computedValues[field.name] : record?.values[field.name];
       if (field.datatype === "bool") {

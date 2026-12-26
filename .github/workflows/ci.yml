@@ -329,7 +329,9 @@ jobs:
     needs: publish-beta
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    # The `production` environment carries required reviewers: the maintainer gate.
+    # Intended maintainer gate: required reviewers on the `production` environment. They need
+    # GitHub Enterprise on a private repository, so until then this job runs straight after
+    # publish-beta whenever RELEASE_SERVICE_URL is set (launch readiness L-14a).
     environment: production
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

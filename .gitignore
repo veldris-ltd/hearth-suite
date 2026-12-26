@@ -3,6 +3,9 @@
 
 # Rust
 /target/
+# Services and fuzz build outside the workspace, each with its own target dir.
+services/*/api/target/
+fuzz/target/
 **/*.rs.bk
 *.pdb
 # Local-only Cargo override (e.g. target-dir on a local disk); machine-specific.
@@ -51,3 +54,6 @@ lcov*.info
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Desktop journey screenshots and logs (apps/e2e/windows).
+apps/e2e/windows/out/

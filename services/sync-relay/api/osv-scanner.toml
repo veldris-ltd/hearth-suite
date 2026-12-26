@@ -40,3 +40,17 @@ optional dependency. This service enables sqlx's "postgres" backend only;
 SQLite is never compiled into the binary. Hearth Suite's own crates use
 libsqlite3-sys 0.39.1 through rusqlite 0.41.
 """
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-04-30
+reason = """
+chrono is unmaintained (no vulnerability). It is pulled in by object_store
+0.14.2 for timestamp parsing, which has no release on an alternative yet.
+Re-review when object_store moves off chrono (the notice recommends jiff).
+"""
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0542"
+ignoreUntil = 2027-04-30
+reason = "humantime is unmaintained (no vulnerability) because it wraps chrono; pulled in by object_store 0.14.2, same as RUSTSEC-2026-0543."

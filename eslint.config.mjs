@@ -32,6 +32,9 @@ export default tseslint.config(
         TextDecoder: "readonly",
         __dirname: "readonly",
         __filename: "readonly",
+        // Node 22 built-ins (the desktop journeys' WebDriver client uses them).
+        fetch: "readonly",
+        setTimeout: "readonly",
       },
     },
   },

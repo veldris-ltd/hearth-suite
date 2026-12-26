@@ -201,3 +201,42 @@ gh variable set FEED_PATH --env beta --repo "$R" --body "<feed-document-root>"
 
 The two `PASSWORD` commands prompt for the value. Then run the `windows-test` workflow with channel
 `beta`, and with `publish` ticked to upload to the feed.
+
+## 8. Automated journeys (AC-WIN-5)
+
+`apps/e2e/windows/journeys.test.mjs` drives the real app through `tauri-driver`:
+- **First run:** onboarding and the 24 recovery words.
+- **Relaunch:** onboarding is not shown again.
+- **Modules:** Writer text, a Sheets formula, a Records row and a Calendar event, with the Records row and the event checked again after a relaunch.
+- **Seal:** seal, unseal, verify, and rejection of a tampered Seal through the installed core.
+- **Restore:** restoring from the recovery phrase rebuilds the same identity.
+
+Writer and Sheets persistence is reported as a known failure (`todo`) until those editors save the open document.
+
+**On Windows (CI).** Run the `windows-test` workflow with `e2e` ticked (the default). The `windows-e2e` job installs the MSI on a fresh runner and runs `apps/e2e/windows/run-windows.ps1`. The script adds three checks the journeys cannot make themselves:
+- **Silent install and uninstall:** `msiexec /qn` and `msiexec /x`.
+- **Zero egress:** internet access for the app and WebView2 is blocked and audited, and any connection attempt fails the run.
+- **No key material left in the clear** after uninstall. This is reported as a known failure until P13.1.
+
+Screenshots, logs and `summary.md` are in the `windows-e2e-…` artefact.
+
+**On a Windows test VM**, from an elevated PowerShell 7 at the repository root, with Node.js 22 and `cargo install --locked tauri-driver` done:
+
+```powershell
+./apps/e2e/windows/run-windows.ps1 -Msi .\dist\<installer>.msi -Out .\e2e-out
+```
+
+The script changes firewall and audit policy and deletes this user's Hearth Suite data, so use a throwaway VM only.
+
+**On Linux, while developing journeys.** The same journeys run against a local build through WebKitWebDriver. Install `webkit2gtk-driver` and `xvfb`, run `cargo install --locked tauri-driver`, then:
+
+```bash
+pnpm --filter "@hearth/desktop..." build
+pnpm --filter @hearth/desktop exec tauri build --debug --no-bundle
+export XDG_DATA_HOME="$(mktemp -d)"   # keeps your real data out of reach
+Xvfb :99 & DISPLAY=:99 tauri-driver --port 4444 &
+HEARTH_E2E_FRESH=1 HEARTH_APP="$PWD/apps/desktop/src-tauri/target/debug/hearth-desktop" \
+  pnpm --filter @hearth/e2e e2e:desktop
+```
+
+Without `HEARTH_E2E_FRESH=1` the journeys refuse to start where Hearth Suite data already exists, so they never delete real work.

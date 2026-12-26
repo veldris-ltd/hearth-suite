@@ -378,7 +378,10 @@ export function mountWorkspace(
     toast(error instanceof Error ? error.message : "Could not save a preference.");
   });
   setPreferenceStore(prefStorage);
-  void (async () => {
+  // Resolves once the vault preferences are loaded (or failed to load). Anything
+  // that reads a preference at start-up, such as the onboarding flag, waits for
+  // it: reading the cache before it is hydrated sees every preference unset.
+  const preferencesReady = (async () => {
     try {
       await prefStorage.hydrate();
       initTheme();
@@ -779,13 +782,15 @@ export function mountWorkspace(
     void open(options.initialTarget);
   } else {
     void showHome();
-    if (!hasOnboarded()) {
-      void new Onboarding(client, {
-        userName: options.userName,
-        onRestore: options.onRestore,
-        onDone: () => setOnboarded(),
-      }).open();
-    }
+    void preferencesReady.then(() => {
+      if (!hasOnboarded()) {
+        void new Onboarding(client, {
+          userName: options.userName,
+          onRestore: options.onRestore,
+          onDone: () => setOnboarded(),
+        }).open();
+      }
+    });
   }
 
   return { showHome, open, content, openSearch: () => void palette.open() };

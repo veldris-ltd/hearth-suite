@@ -269,6 +269,38 @@ mod kat {
         hex::encode(d.finalize())
     }
 
+    // RFC 7748 section 6.1 (X25519): Alice's and Bob's keys and their shared
+    // secret. Pins the classical half of the hybrid key wrap byte for byte, so a
+    // dependency upgrade that changed X25519 output would fail here, not only
+    // in a round trip that would still agree with itself.
+    const X25519_ALICE_SK: &str =
+        "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a";
+    const X25519_ALICE_PK: &str =
+        "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a";
+    const X25519_BOB_SK: &str = "5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb";
+    const X25519_BOB_PK: &str = "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f";
+    const X25519_SHARED: &str = "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742";
+
+    fn key32(hex_str: &str) -> [u8; 32] {
+        <[u8; 32]>::try_from(hex::decode(hex_str).unwrap().as_slice()).unwrap()
+    }
+
+    #[test]
+    fn x25519_rfc7748_known_answer() {
+        let alice = StaticSecret::from(key32(X25519_ALICE_SK));
+        let bob = StaticSecret::from(key32(X25519_BOB_SK));
+        assert_eq!(hex::encode(x25519_public(&alice)), X25519_ALICE_PK);
+        assert_eq!(hex::encode(x25519_public(&bob)), X25519_BOB_PK);
+        assert_eq!(
+            hex::encode(x25519_dh(&alice, &key32(X25519_BOB_PK))),
+            X25519_SHARED
+        );
+        assert_eq!(
+            hex::encode(x25519_dh(&bob, &key32(X25519_ALICE_PK))),
+            X25519_SHARED
+        );
+    }
+
     // FIPS 203 (ML-KEM-768): fixed 64-byte keygen seed and 32-byte encaps coins.
     const MLKEM_SEED: [u8; 64] = [0x42; 64];
     const MLKEM_COINS: [u8; 32] = [0x07; 32];

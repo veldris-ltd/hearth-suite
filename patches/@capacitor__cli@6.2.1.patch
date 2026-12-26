@@ -1,0 +1,15 @@
+diff --git a/dist/util/template.js b/dist/util/template.js
+index 5d41a32dac66b3988189c7067eee84c875c5cc21..56cc06f3912617ee1d07a4d9abb9fb3683f43844 100644
+--- a/dist/util/template.js
++++ b/dist/util/template.js
+@@ -3,7 +3,9 @@ Object.defineProperty(exports, "__esModule", { value: true });
+ exports.extractTemplate = void 0;
+ const tslib_1 = require("tslib");
+ const utils_fs_1 = require("@ionic/utils-fs");
+-const tar_1 = tslib_1.__importDefault(require("tar"));
++// Hearth Suite patch: tar 8 is an ES module with named exports only (no
++// default export), so fall back to the module itself. See pnpm-workspace.yaml.
++const tar_1 = (() => { const m = require("tar"); return { default: m.default ?? m }; })();
+ async function extractTemplate(src, dir) {
+     await (0, utils_fs_1.mkdirp)(dir);
+     await tar_1.default.extract({ file: src, cwd: dir });

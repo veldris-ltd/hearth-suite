@@ -24,6 +24,6 @@
     "@fiahfy/icns": "^0.0.7",
     "@resvg/resvg-js": "^2.6.2",
     "png-to-ico": "^3.0.1",
-    "vite": "^6.4.5"
+    "vite": "^6.4.6"
   }
 }
