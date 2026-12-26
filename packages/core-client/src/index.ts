@@ -198,10 +198,19 @@ export class HearthClient {
   /**
    * This identity's BIP-39 recovery phrase (24 words), derived from the master
    * seed. Shown once during onboarding so the user can back it up; re-entering
-   * it on a fresh device reconstructs the same identity.
+   * it on a fresh device reconstructs the same identity. Rejects once
+   * {@link releaseRecoveryPhrase} has run (ADR-HS-008).
    */
   recoveryPhrase(): Promise<string> {
     return this.transport.call("recovery_phrase", {});
+  }
+  /**
+   * Drop the recovery phrase from the core's memory (the words are zeroised).
+   * Called when onboarding confirms the user saved it, and at start-up when
+   * onboarding is already done (P13.1, AC-SEC-16). Idempotent.
+   */
+  releaseRecoveryPhrase(): Promise<null> {
+    return this.transport.call("release_recovery_phrase", {});
   }
   seal(req: SealRequest): Promise<SealedDto> {
     return this.transport.call("seal", req);

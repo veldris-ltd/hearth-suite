@@ -1,8 +1,9 @@
 //! Identity creation, at-rest protection, recovery, and rotation.
+//!
+//! The master seed is protected at rest through [`SealedSeed`], which wraps it
+//! with `hearth_seal::wrap` (AES-256-GCM under an Argon2id key at the house
+//! parameters), so this crate calls no primitive directly (`AC-SEC-6`).
 
-use argon2::Argon2;
-use chacha20poly1305::aead::{Aead, KeyInit};
-use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use hkdf::Hkdf;
 use sha2::{Digest, Sha256};
 
@@ -10,16 +11,12 @@ use hearth_seal::{Identity, IdentityId, PublicIdentity, SEED_LEN};
 
 use crate::error::{Error, Result};
 use crate::recovery::RecoveryPhrase;
-
-/// Length of the at-rest key-derivation salt.
-const SALT_LEN: usize = 16;
-/// XChaCha20-Poly1305 nonce length.
-const NONCE_LEN: usize = 24;
+use crate::seed::{EpochSeed, MasterSeed, SealedSeed};
 
 /// An identity at rest: public material in the clear, the master seed encrypted.
 ///
 /// The master seed (the private key material) is **never** stored in plaintext
-/// (`AC-SEC-8`); only `sealed_seed` (nonce + ciphertext) is persisted.
+/// (`AC-SEC-8`); only `sealed_seed` is persisted.
 #[derive(Clone)]
 pub struct EncryptedIdentity {
     /// Stable identity id.
@@ -30,15 +27,13 @@ pub struct EncryptedIdentity {
     pub public_key: Vec<u8>,
     /// SHA-256 hex of the recovery phrase (for `IDENTITY.recovery_phrase_hash`).
     pub recovery_phrase_hash: String,
-    /// Argon2 salt used to derive the at-rest key.
-    pub salt: [u8; SALT_LEN],
-    /// The master seed, encrypted at rest (`IDENTITY.pq_private_key_encrypted`).
-    pub sealed_seed: Vec<u8>,
+    /// The master seed, passphrase-protected (`IDENTITY.pq_private_key_encrypted`).
+    pub sealed_seed: SealedSeed,
 }
 
 /// An unlocked identity, ready to seal, unseal, and sign.
 pub struct UnlockedIdentity {
-    master: [u8; SEED_LEN],
+    master: MasterSeed,
     epoch: u32,
     identity: Identity,
 }
@@ -71,8 +66,8 @@ impl UnlockedIdentity {
 /// # Errors
 /// Returns an error if the RNG, key derivation, or encryption fails.
 pub fn create(passphrase: &[u8]) -> Result<(UnlockedIdentity, EncryptedIdentity, RecoveryPhrase)> {
-    let master = random_seed()?;
-    let phrase = RecoveryPhrase::from_seed(&master)?;
+    let master = MasterSeed::generate()?;
+    let phrase = RecoveryPhrase::from_seed(master.expose())?;
     let unlocked = unlocked_from_master(master, 0)?;
     let encrypted = encrypt_at_rest(&unlocked, passphrase, &phrase)?;
     Ok((unlocked, encrypted, phrase))
@@ -84,12 +79,7 @@ pub fn create(passphrase: &[u8]) -> Result<(UnlockedIdentity, EncryptedIdentity,
 /// Returns [`Error::Unlock`] if the passphrase is wrong or the keystore is
 /// corrupt.
 pub fn unlock(encrypted: &EncryptedIdentity, passphrase: &[u8]) -> Result<UnlockedIdentity> {
-    let key = derive_at_rest_key(passphrase, &encrypted.salt)?;
-    let master_bytes = aead_open(&key, &encrypted.sealed_seed).map_err(|_| Error::Unlock)?;
-    let master: [u8; SEED_LEN] = master_bytes
-        .as_slice()
-        .try_into()
-        .map_err(|_| Error::Unlock)?;
+    let master = encrypted.sealed_seed.open_with_passphrase(passphrase)?;
     unlocked_from_master(master, encrypted.epoch)
 }
 
@@ -119,26 +109,20 @@ pub fn rotate(
     passphrase: &[u8],
 ) -> Result<(UnlockedIdentity, EncryptedIdentity)> {
     let next_epoch = current.epoch.saturating_add(1);
-    let unlocked = unlocked_from_master(current.master, next_epoch)?;
+    let unlocked = unlocked_from_master(current.master.clone(), next_epoch)?;
     let encrypted = encrypt_at_rest(&unlocked, passphrase, phrase)?;
     Ok((unlocked, encrypted))
 }
 
 // ---- internals --------------------------------------------------------------
 
-fn random_seed() -> Result<[u8; SEED_LEN]> {
-    let mut seed = [0u8; SEED_LEN];
-    getrandom::fill(&mut seed).map_err(|e| Error::Crypto(format!("rng: {e}")))?;
-    Ok(seed)
-}
-
 /// Derive the identity for a given epoch from the master seed.
-fn unlocked_from_master(master: [u8; SEED_LEN], epoch: u32) -> Result<UnlockedIdentity> {
-    let hk = Hkdf::<Sha256>::new(Some(b"hearth-keymgr-epoch-v1"), &master);
-    let mut epoch_seed = [0u8; SEED_LEN];
-    hk.expand(&epoch.to_le_bytes(), &mut epoch_seed)
+fn unlocked_from_master(master: MasterSeed, epoch: u32) -> Result<UnlockedIdentity> {
+    let hk = Hkdf::<Sha256>::new(Some(b"hearth-keymgr-epoch-v1"), master.expose());
+    let mut epoch_seed = EpochSeed([0u8; SEED_LEN]);
+    hk.expand(&epoch.to_le_bytes(), &mut epoch_seed.0)
         .map_err(|_| Error::Crypto("epoch key derivation".to_owned()))?;
-    let identity = Identity::from_seed(&epoch_seed)?;
+    let identity = Identity::from_seed(epoch_seed.expose())?;
     Ok(UnlockedIdentity {
         master,
         epoch,
@@ -151,10 +135,7 @@ fn encrypt_at_rest(
     passphrase: &[u8],
     phrase: &RecoveryPhrase,
 ) -> Result<EncryptedIdentity> {
-    let mut salt = [0u8; SALT_LEN];
-    getrandom::fill(&mut salt).map_err(|e| Error::Crypto(format!("rng: {e}")))?;
-    let key = derive_at_rest_key(passphrase, &salt)?;
-    let sealed_seed = aead_seal(&key, &unlocked.master)?;
+    let sealed_seed = SealedSeed::seal_with_passphrase(&unlocked.master, passphrase)?;
 
     let mut hasher = Sha256::new();
     hasher.update(phrase.as_str().as_bytes());
@@ -164,42 +145,6 @@ fn encrypt_at_rest(
         epoch: unlocked.epoch,
         public_key: unlocked.public().to_bytes(),
         recovery_phrase_hash: hex::encode(hasher.finalize()),
-        salt,
         sealed_seed,
     })
-}
-
-/// Derive the 256-bit at-rest key from the passphrase via Argon2id.
-fn derive_at_rest_key(passphrase: &[u8], salt: &[u8; SALT_LEN]) -> Result<[u8; 32]> {
-    let mut key = [0u8; 32];
-    Argon2::default()
-        .hash_password_into(passphrase, salt, &mut key)
-        .map_err(|e| Error::Crypto(format!("argon2: {e}")))?;
-    Ok(key)
-}
-
-fn aead_seal(key: &[u8; 32], plaintext: &[u8]) -> Result<Vec<u8>> {
-    let cipher =
-        XChaCha20Poly1305::new_from_slice(key).map_err(|e| Error::Crypto(e.to_string()))?;
-    let mut nonce = [0u8; NONCE_LEN];
-    getrandom::fill(&mut nonce).map_err(|e| Error::Crypto(format!("rng: {e}")))?;
-    let ciphertext = cipher
-        .encrypt(XNonce::from_slice(&nonce), plaintext)
-        .map_err(|e| Error::Crypto(e.to_string()))?;
-    let mut out = Vec::with_capacity(NONCE_LEN + ciphertext.len());
-    out.extend_from_slice(&nonce);
-    out.extend_from_slice(&ciphertext);
-    Ok(out)
-}
-
-fn aead_open(key: &[u8; 32], blob: &[u8]) -> Result<Vec<u8>> {
-    if blob.len() < NONCE_LEN {
-        return Err(Error::Crypto("sealed seed too short".to_owned()));
-    }
-    let (nonce, ciphertext) = blob.split_at(NONCE_LEN);
-    let cipher =
-        XChaCha20Poly1305::new_from_slice(key).map_err(|e| Error::Crypto(e.to_string()))?;
-    cipher
-        .decrypt(XNonce::from_slice(nonce), ciphertext)
-        .map_err(|e| Error::Crypto(e.to_string()))
 }

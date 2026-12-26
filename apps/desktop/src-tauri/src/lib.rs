@@ -9,6 +9,7 @@
 mod backend;
 mod commands;
 mod diagnostics;
+mod keystore;
 mod state;
 mod updater;
 
@@ -22,13 +23,38 @@ use state::AppState;
 /// # Panics
 /// Panics if the Tauri runtime cannot start (a fatal, unrecoverable condition).
 pub fn run() {
+    // Unlock the identity before the event loop exists, so a missing OS secret
+    // store stops start-up with a clear message instead of a half-built window
+    // (P13.1, ADR-HS-008).
+    let state = match AppState::initialise() {
+        Ok((state, notice)) => {
+            if let Some(notice) = notice {
+                rfd::MessageDialog::new()
+                    .set_level(rfd::MessageLevel::Warning)
+                    .set_title("Restore your identity")
+                    .set_description(&notice)
+                    .set_buttons(rfd::MessageButtons::Ok)
+                    .show();
+            }
+            state
+        }
+        Err(message) => {
+            rfd::MessageDialog::new()
+                .set_level(rfd::MessageLevel::Error)
+                .set_title("Hearth Suite cannot start")
+                .set_description(&message)
+                .set_buttons(rfd::MessageButtons::Ok)
+                .show();
+            eprintln!("Hearth Suite cannot start: {message}");
+            std::process::exit(1);
+        }
+    };
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
-            let state = AppState::initialise().map_err(std::io::Error::other)?;
+        .setup(move |app| {
             state.record(&Event::AppStarted {
                 version: app.package_info().version.to_string(),
             });
@@ -38,6 +64,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::hearth_invoke,
             commands::restore_identity,
+            commands::reveal_recovery_phrase,
             commands::schedule_reminders,
             diagnostics::about_info,
             diagnostics::export_diagnostics,

@@ -13,6 +13,10 @@
 //! Sealing wraps the content key to each recipient's keys as a [`Grant`]
 //! (a `SEAL_GRANT`); only listed recipients can [`unseal`] (`AC-SEC-4`).
 //!
+//! Secrets at rest (the identity seed under OS custody or a passphrase) are
+//! wrapped through [`wrap`], so this crate stays the only primitive call site
+//! (`AC-SEC-6`, ADR-HS-008).
+//!
 //! ```
 //! use hearth_seal::{seal, unseal, verify, Identity};
 //!
@@ -28,6 +32,7 @@
 pub mod archival;
 pub mod error;
 pub mod signing;
+pub mod wrap;
 
 mod crypto;
 mod identity;

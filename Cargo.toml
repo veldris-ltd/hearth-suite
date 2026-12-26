@@ -15,6 +15,7 @@ members = [
     "crates/admin-core",
     "crates/observability",
     "crates/diagnostics",
+    "crates/custody",
     "crates/relay-core",
     "crates/key-directory-core",
 ]
@@ -62,6 +63,14 @@ module_name_repetitions = "allow"
 must_use_candidate = "allow"
 # Proper nouns and acronyms in prose (SQLite, OpenDocument, ML-KEM, ...) are fine.
 doc_markdown = "allow"
+
+# Argon2id at the house parameters (64 MiB, t=3, p=4) takes seconds unoptimised.
+# Optimise the KDF in dev and test builds so the suite stays fast (ADR-HS-008).
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
 
 [profile.release]
 lto = "thin"

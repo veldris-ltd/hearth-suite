@@ -5,11 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
 use std::sync::Mutex;
 
-use hearth_diagnostics::log::{Event, LocalLog};
+use hearth_diagnostics::log::{Event, LocalLog, Outcome};
 use hearth_ffi::HearthCore;
-use hearth_key_manager::RecoveryPhrase;
+use hearth_key_manager::{MasterSeed, RecoveryPhrase};
+use zeroize::Zeroizing;
 
 use crate::backend::UnconfiguredBackend;
+use crate::keystore::{self, Origin, SeedCustody};
 
 /// The managed Tauri state.
 pub struct AppState {
@@ -24,26 +26,104 @@ pub struct AppState {
     pub data_dir: PathBuf,
     /// The local, redacted event log (`<data>/logs`, P12.4).
     pub log: LocalLog,
+    /// The OS secret store holding the key that wraps the identity seed
+    /// (P13.1, ADR-HS-008).
+    custody: Box<dyn SeedCustody>,
 }
 
 impl AppState {
-    /// Open (or create) the local store and derive the user's identity.
+    /// Open (or create) the local store and unlock the user's identity from
+    /// OS custody, migrating a plaintext seed left by an earlier build.
+    ///
+    /// If custody holds no key for the sealed seed, or the wrong one, the app
+    /// still starts, in a temporary session, and the returned notice tells the
+    /// user to restore with their recovery phrase. Nothing on disk changes
+    /// until they do.
     ///
     /// # Errors
-    /// Returns a message if the data directory, identity seed, or store cannot
-    /// be set up.
-    pub fn initialise() -> Result<Self, String> {
+    /// Returns a message for the user if there is no OS secret store, the
+    /// sealed seed cannot be read, or the data directory or store cannot be
+    /// set up. Nothing is ever written in the clear on the error path.
+    pub fn initialise() -> Result<(Self, Option<String>), String> {
         let dir = hearth_data_dir()?;
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let seed = load_or_create_seed(&dir)?;
+        let log = LocalLog::new(dir.join("logs"));
+        let custody = keystore::os_custody().map_err(|e| {
+            // The technical cause goes to stderr for support; the user sees the
+            // plain message.
+            eprintln!("Hearth Suite custody: {e}");
+            e.user_message()
+        })?;
+        let had_legacy = dir.join(hearth_custody::LEGACY_FILE).exists();
+        let opened = match keystore::open_identity(&dir, custody.as_ref()) {
+            Ok(opened) => opened,
+            Err(e @ (keystore::Error::KeyMissing | keystore::Error::WrongKey)) => {
+                let notice = format!(
+                    "{} Choose \"I already have a recovery phrase\" on the next screen. \
+                     Until you restore, Hearth Suite runs in a temporary session and keeps nothing.",
+                    e.user_message()
+                );
+                return Ok((Self::locked(dir, log, custody)?, Some(notice)));
+            }
+            Err(e) => {
+                if had_legacy {
+                    let _ = log.record(&Event::SeedMigration {
+                        outcome: Outcome::Failed,
+                    });
+                }
+                return Err(e.user_message());
+            }
+        };
+        if opened.origin == Origin::Migrated {
+            let _ = log.record(&Event::SeedMigration {
+                outcome: Outcome::Ok,
+            });
+        }
         let store_path = dir.join("hearth.store");
-        let core = HearthCore::open(&store_path, &seed, Box::new(UnconfiguredBackend))
-            .map_err(|e| e.to_string())?;
+        let core = HearthCore::open(
+            &store_path,
+            opened.seed.expose(),
+            Box::new(UnconfiguredBackend),
+        )
+        .map_err(|e| e.to_string())?;
+        drop(opened);
+        Ok((
+            Self {
+                core: Mutex::new(core),
+                reminder_generation: AtomicU64::new(0),
+                log,
+                data_dir: dir,
+                custody,
+            },
+            None,
+        ))
+    }
+
+    /// A temporary session for when custody cannot open the sealed seed: the
+    /// core runs on a throwaway identity and an empty store in
+    /// `<data>/locked-session`, inside the user's own data folder,
+    /// so onboarding can offer restore. The throwaway seed is never sealed or
+    /// written. Restoring switches the core to the real store
+    /// ([`restore_from_phrase`](Self::restore_from_phrase)).
+    fn locked(dir: PathBuf, log: LocalLog, custody: Box<dyn SeedCustody>) -> Result<Self, String> {
+        let scratch = locked_session_dir(&dir);
+        // A store left by an earlier temporary session holds only an empty
+        // store under a seed that was never kept: start afresh.
+        let _ = fs::remove_dir_all(&scratch);
+        fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
+        let throwaway = MasterSeed::generate().map_err(|e| e.to_string())?;
+        let core = HearthCore::open(
+            &scratch.join("hearth.store"),
+            throwaway.expose(),
+            Box::new(UnconfiguredBackend),
+        )
+        .map_err(|e| e.to_string())?;
         Ok(Self {
             core: Mutex::new(core),
             reminder_generation: AtomicU64::new(0),
-            log: LocalLog::new(dir.join("logs")),
+            log,
             data_dir: dir,
+            custody,
         })
     }
 
@@ -53,31 +133,48 @@ impl AppState {
         let _ = self.log.record(event);
     }
 
-    /// Restore the identity from a BIP-39 recovery phrase (seam #7).
+    /// Restore the identity from a BIP-39 recovery phrase (seam #7, `AC-SEC-17`).
     ///
-    /// Recovers the master seed, persists it as the device seed, reopens the
-    /// core under the restored identity, and swaps it into the managed state.
+    /// Recovers the master seed, seals it under OS custody (never to a file in
+    /// the clear), reopens the core under the restored identity, and swaps it
+    /// into the managed state.
     ///
     /// # Errors
-    /// Returns a message if the phrase is invalid or the store cannot be reopened.
+    /// Returns a message if the phrase is invalid, custody cannot be written,
+    /// or the store cannot be reopened.
     pub fn restore_from_phrase(&self, phrase: &str) -> Result<(), String> {
-        let dir = hearth_data_dir()?;
-        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let dir = &self.data_dir;
         let store_path = dir.join("hearth.store");
-        // Recover the seed first so an invalid phrase changes nothing on disk.
-        let restored =
-            HearthCore::open_from_phrase(&store_path, phrase, Box::new(UnconfiguredBackend))
-                .map_err(|e| e.to_string())?;
+        // Recover the seed and open the core first, so an invalid phrase
+        // changes nothing on disk or in custody.
         let seed = RecoveryPhrase::parse(phrase)
             .and_then(|p| p.to_seed())
             .map_err(|e| e.to_string())?;
-        fs::write(dir.join("identity.seed"), seed).map_err(|e| e.to_string())?;
+        let restored = HearthCore::open(&store_path, seed.expose(), Box::new(UnconfiguredBackend))
+            .map_err(|e| e.to_string())?;
+        keystore::store_restored(dir, self.custody.as_ref(), &seed)
+            .map_err(|e| e.user_message())?;
+        drop(seed);
         let mut core = self
             .core
             .lock()
             .map_err(|_| "core lock poisoned".to_owned())?;
-        *core = restored;
+        let previous = std::mem::replace(&mut *core, restored);
+        drop(previous);
+        drop(core);
+        // If this was a temporary session (lost custody key), its throwaway
+        // store is no longer open: remove it.
+        let _ = fs::remove_dir_all(locked_session_dir(dir));
         Ok(())
+    }
+
+    /// Re-derive the recovery phrase from the sealed seed for Settings >
+    /// Recovery, on the user's explicit request.
+    ///
+    /// # Errors
+    /// Returns a message if custody cannot open the sealed seed.
+    pub fn reveal_recovery_phrase(&self) -> Result<Zeroizing<String>, String> {
+        keystore::reveal_phrase(&self.data_dir, self.custody.as_ref()).map_err(|e| e.user_message())
     }
 }
 
@@ -88,20 +185,9 @@ fn hearth_data_dir() -> Result<PathBuf, String> {
         .ok_or_else(|| "could not locate a user data directory".to_owned())
 }
 
-/// Load the identity seed, creating a fresh random one on first run.
-///
-/// TODO(key-manager): replace this with the real unlock flow (recovery phrase /
-/// OS keychain) from the `key-manager` crate; the seed must never be stored in
-/// the clear in production. This bootstrap keeps the offline scaffold usable.
-fn load_or_create_seed(dir: &Path) -> Result<[u8; 32], String> {
-    let path = dir.join("identity.seed");
-    if let Ok(bytes) = fs::read(&path) {
-        if let Ok(seed) = <[u8; 32]>::try_from(bytes.as_slice()) {
-            return Ok(seed);
-        }
-    }
-    let mut seed = [0u8; 32];
-    getrandom::fill(&mut seed).map_err(|e| e.to_string())?;
-    fs::write(&path, seed).map_err(|e| e.to_string())?;
-    Ok(seed)
+/// Where a temporary session keeps its throwaway store: inside the per-user
+/// data directory, never the shared temp folder, so another local user cannot
+/// pre-create or swap it.
+fn locked_session_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("locked-session")
 }

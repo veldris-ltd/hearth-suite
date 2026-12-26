@@ -55,6 +55,13 @@ export interface SettingsOptions {
   onScanPair?: () => Promise<string | null>;
   /** Build details for About: channel, Ember tier and model hash (P12.4). */
   about?: () => Promise<AboutDetails | undefined>;
+  /**
+   * Re-derive the recovery phrase for Settings > Recovery when the user asks
+   * (P13.1). The core releases its copy after onboarding, so the desktop shell
+   * unwraps the sealed seed through OS custody instead. Falls back to the
+   * core's `recovery_phrase`, which works only before onboarding completes.
+   */
+  revealRecoveryPhrase?: () => Promise<string>;
 }
 
 const SECTIONS: Array<{ id: SectionId; label: string; glyph: Parameters<typeof icon>[0] }> = [
@@ -108,11 +115,6 @@ export class SettingsView {
       this.publicKey = await this.client.identityPublic();
     } catch {
       this.publicKey = null;
-    }
-    try {
-      this.recoveryPhrase = await this.client.recoveryPhrase();
-    } catch {
-      this.recoveryPhrase = null;
     }
     try {
       this.about = await this.options.about?.();
@@ -379,8 +381,7 @@ export class SettingsView {
                 "This shows your secret recovery phrase. Make sure no one is watching your screen.",
               );
         if (ok) {
-          this.phraseRevealed = true;
-          this.paint();
+          void this.revealPhrase();
         }
       });
       panel.append(reveal);
@@ -399,6 +400,7 @@ export class SettingsView {
       const hide = el("button", { class: "hb-btn hb-btn--quiet", type: "button" }, "Hide");
       hide.addEventListener("click", () => {
         this.phraseRevealed = false;
+        this.recoveryPhrase = null;
         this.paint();
       });
       panel.append(grid, hide);
@@ -479,6 +481,22 @@ export class SettingsView {
       this.renderSnapshotToggle(),
     );
     return panel;
+  }
+
+  /**
+   * Fetch the recovery phrase only when the user asks to see it, and forget it
+   * again on Hide, so the words are not kept in the page (P13.1).
+   */
+  private async revealPhrase(): Promise<void> {
+    try {
+      const resolve = this.options.revealRecoveryPhrase ?? (() => this.client.recoveryPhrase());
+      const words = await resolve();
+      this.recoveryPhrase = words.trim().length > 0 ? words : null;
+    } catch {
+      this.recoveryPhrase = null;
+    }
+    this.phraseRevealed = true;
+    this.paint();
   }
 
   private async createBackup(): Promise<void> {

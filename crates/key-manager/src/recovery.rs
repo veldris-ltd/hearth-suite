@@ -5,11 +5,14 @@
 //! identity and access to that user's sealed Bundles (`AC-SEC-7`).
 
 use bip39::Mnemonic;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::error::{Error, Result};
+use crate::seed::MasterSeed;
 
-/// A BIP-39 recovery phrase (24 words for a 32-byte seed).
-#[derive(Clone)]
+/// A BIP-39 recovery phrase (24 words for a 32-byte seed). Zeroised on drop
+/// (`AC-SEC-16`).
+#[derive(Clone, Zeroize, ZeroizeOnDrop)]
 pub struct RecoveryPhrase(String);
 
 impl RecoveryPhrase {
@@ -36,11 +39,10 @@ impl RecoveryPhrase {
     /// # Errors
     /// Returns [`Error::Phrase`] if the phrase is not a valid mnemonic or does
     /// not encode exactly 32 bytes of entropy.
-    pub fn to_seed(&self) -> Result<[u8; 32]> {
+    pub fn to_seed(&self) -> Result<MasterSeed> {
         let mnemonic = Mnemonic::parse(&self.0).map_err(|e| Error::Phrase(e.to_string()))?;
-        mnemonic
-            .to_entropy()
-            .try_into()
+        let entropy = Zeroizing::new(mnemonic.to_entropy());
+        MasterSeed::from_slice(&entropy)
             .map_err(|_| Error::Phrase("phrase does not encode a 32-byte seed".to_owned()))
     }
 

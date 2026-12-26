@@ -32,12 +32,16 @@ tauri-plugin-http = "2"
 # Native save dialog for Help > Export diagnostics (P12.4): the user chooses
 # where the archive goes. Called from Rust only; no webview permission granted.
 tauri-plugin-dialog = "2"
+# A native error box when the identity cannot be opened at start-up, before
+# Tauri's event loop exists (P13.1). Same version and features as the dialog
+# plugin's own rfd, so there is one copy.
+rfd = { version = "0.17", default-features = false, features = ["gtk3", "common-controls-v6"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 futures = "0.3"
 dirs = "5"
 base64 = "0.22"
-getrandom = "0.3"
+zeroize = "1.8.1"
 # Fetch the signed TUF targets metadata from the release channel (rustls, no
 # system OpenSSL; consistent with the zero-egress, self-contained posture).
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
@@ -52,7 +56,26 @@ hearth-key-manager = { path = "../../../crates/key-manager" }
 hearth-release = { path = "../../../crates/release" }
 hearth-ember-bridge = { path = "../../../crates/ember-bridge" }
 hearth-diagnostics = { path = "../../../crates/diagnostics" }
+# Identity seed custody (P13.1, ADR-HS-008): the trait and file lifecycle.
+hearth-custody = { path = "../../../crates/custody" }
+# The OS secret store that holds the seed's wrapping key (keystore.rs). These
+# share Tauri's zbus 5 on Linux and add no chrono; the `keyring` 3.x crate would
+# bring a second zbus. Kept out of the core workspace so its lockfile stays free
+# of platform stores and D-Bus.
+keyring-core = "1.1.1"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-native-keyring-store = "1.1.0"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus-secret-service-keyring-store = { version = "1.0.1", features = ["rt-async-io-crypto-rust"] }
 
 [features]
 # Production builds embed assets via Tauri's custom protocol.
 custom-protocol = ["tauri/custom-protocol"]
+
+[dev-dependencies]
+tempfile = "3.27.0"

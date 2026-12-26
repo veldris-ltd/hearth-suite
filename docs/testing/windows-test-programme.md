@@ -8,9 +8,8 @@ Maintainers building the installers should use `docs/contributing/windows-build.
 
 ## Before you start
 
-- **Use test data only.** Test builds can lose work, and until the P13.1 work package lands they store
-  the identity key unencrypted under `%APPDATA%\Hearth`. Never put real letters, records or contacts
-  into a test build, and never reuse its recovery words for anything.
+- **Use test data only.** Test builds can lose work. Never put real letters, records or contacts into
+  a test build, and never reuse its recovery words for anything.
 - **Use a spare machine or a virtual machine** running Windows 11 version 23H2 or later, x64. You need
   administrator rights to install the certificate and the app.
 - **Hearth Suite works offline.** Apart from the update check on beta builds, it makes no network
@@ -125,8 +124,10 @@ Check this list before reporting. The programme status tracks each one.
 
 - **Writer and Sheets do not keep your work after you close them**, even though Writer says "saved on
   this device". This is a known launch blocker; please do not report it again.
-- **The identity key is stored unencrypted** under `%APPDATA%\Hearth` until the P13.1 work package
-  lands. This is why test builds are for test data only.
+- **Your recovery words appear only during setup.** Settings > Recovery shows them again on request,
+  after a warning. Hearth Suite does not keep them in memory between those times.
+- **If Windows Credential Manager loses the Hearth Suite entry** (for example after a profile reset),
+  Hearth Suite cannot unlock your identity and says so. Restore it with your 24 recovery words.
 - **On-device AI is not set up.** About shows "No local model installed". The model tier line shows
   which model your hardware would get; on machines with plenty of memory it may name Nemotron Nano,
   which will not ship in 1.0.

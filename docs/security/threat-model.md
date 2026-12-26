@@ -15,7 +15,7 @@ threat to a mitigation that **references code**. (Satisfies AC-SEC-10.)
 
 | # | Boundary | Trust | Contents |
 | - | -------- | ----- | -------- |
-| TB1 | **User Device (primary)** | trusted | UI shell, Hearth Suite Core, encrypted vault + SQLite, Ember runtime |
+| TB1 | **User Device (primary)** | trusted | UI shell, Hearth Suite Core, encrypted vault + SQLite, Ember runtime, sealed identity seed, OS secret store |
 | TB2 | **Network** | untrusted | TLS 1.3 channel |
 | TB3 | **Veldris Cloud (optional)** | semi-trusted | Sync Relay (zero-knowledge), Key Directory, encrypted object store, Admin Control Panel |
 
@@ -29,6 +29,7 @@ threat to a mitigation that **references code**. (Satisfies AC-SEC-10.)
 - DF6 Core → TLS → Key Directory (fetch public keys)
 - DF7 Relay → object store (opaque ciphertext)
 - DF8 Operator → Admin Control Panel (`services/admin-cp`, `crates/admin-core`)
+- DF9 Core → sealed identity seed and OS secret store (`crates/custody`, `crates/key-manager/src/seed.rs`)
 
 ---
 
@@ -49,6 +50,21 @@ threat to a mitigation that **references code**. (Satisfies AC-SEC-10.)
 | Information disclosure | Disk theft exposes documents | Documents are encrypted before they reach SQLite; the metadata DB stores no plaintext content, `crates/store`. |
 | Tampering | On-disk ciphertext is altered | AEAD (AES-256-GCM) detects any modification on decrypt, `crates/seal/src/crypto.rs` (`aead_open`); covered by `aead_detects_tampering`. |
 | Tampering | A corrupt/hostile Bundle archive crashes the parser | `Bundle::read` returns an error on malformed zip/manifest input and is fuzzed, `crates/bundle` + `crates/bundle/tests/fuzz_robustness.rs`, `fuzz/fuzz_targets/bundle_read.rs` (AC-SEC-11). |
+
+### DF9, identity seed at rest (custody)
+
+The 32-byte identity seed is wrapped with AES-256-GCM under a random 256-bit key. The data directory
+holds only the ciphertext (`identity.sealed`); the operating system's secret store holds the key
+(Windows Credential Manager, macOS Keychain, Linux Secret Service).
+
+| STRIDE | Threat | Mitigation (code) |
+| ------ | ------ | ----------------- |
+| Information disclosure | Disk theft or a copied data directory exposes the seed | Only ciphertext is on disk; the wrapping key stays in the per-user OS store, `crates/custody/src/files.rs`, `crates/seal/src/wrap.rs`. No seed bytes on disk after first run, migration or restore: `crates/custody/tests/ac_sec_custody.rs` (AC-SEC-13, AC-SEC-14, AC-SEC-17). |
+| Information disclosure | No secret store exists, so the app falls back to plaintext | There is no plaintext fallback: start-up stops with a message, `OsCustody::open` returns `StoreUnavailable`. The documented fallback is a passphrase-wrapped seed with Argon2id (m = 64 MiB, t = 3, p = 4), `SealedSeed::seal_with_passphrase` (AC-SEC-15). |
+| Information disclosure | A plaintext `identity.seed` from an earlier build lingers | Migrated on start, read back and verified, then overwritten with random bytes, flushed and deleted, `crates/custody/src/files.rs` (`open_or_create`, `shred`). Copy-on-write file systems and SSDs may keep old blocks; see residual risks. |
+| Tampering | The sealed blob or its KDF parameters are altered | The header (format, mode, parameters, salt) is AEAD associated data, so any change fails to open; stored parameters are bounds-checked, `crates/key-manager/src/seed.rs`, `crates/seal/src/wrap.rs` (`KdfParams::from_bytes`). |
+| Information disclosure | Secrets linger in process memory | Seed, wrapping key, epoch seed and recovery phrase types zeroise on drop (compile-time assertion, AC-SEC-16); the core drops the phrase after onboarding, `crates/ffi/src/core.rs` (`release_recovery_phrase`). |
+| DoS | The OS store loses the key (profile reset, deleted credential) | The app starts a temporary session and asks the user to restore from the 24-word phrase; the sealed file is never deleted, `apps/desktop/src-tauri/src/state.rs` (`locked`). |
 
 ### DF4, Core ↔ Ember (on-device AI)
 
@@ -96,14 +112,19 @@ All cryptography lives in `crates/seal` and uses vetted, audited libraries, no
 hand-rolled primitives (AC-SEC-6). Hybrid key establishment (X25519 + ML-KEM-768,
 FIPS 203) keeps the content key secret if *either* primitive is later broken;
 signatures use ML-DSA-65 (FIPS 204) with SLH-DSA (FIPS 205) for archival; content
-uses AES-256-GCM. See `docs/security/crypto-audit-package/` for the full
+uses AES-256-GCM. The identity seed is wrapped at rest with AES-256-GCM under a key
+held by the OS secret store, or under an Argon2id key (m = 64 MiB, t = 3, p = 4) where a
+passphrase is used, through `crates/seal/src/wrap.rs`. See `docs/security/crypto-audit-package/` for the full
 third-party review package.
 
 ## Residual risks & assumptions
 
 - A fully compromised device (malware with the user's unlocked session) is out of
   scope; Hearth Suite protects data at rest, in transit, and from the cloud, not from a
-  compromised local OS.
+  compromised local OS. Such malware can ask the OS secret store for the seed's wrapping
+  key exactly as Hearth Suite does.
+- Overwriting a migrated plaintext seed before deleting it is best effort: copy-on-write
+  file systems, SSD wear levelling and earlier backups can keep the old blocks.
 - The optional cloud is *semi-trusted*: it can observe metadata (blob sizes,
   timing, IP) but never content. Self-hosting removes even that exposure.
 - The pinned release root key and key-directory operation keys must be protected

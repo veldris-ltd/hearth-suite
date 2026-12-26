@@ -36,6 +36,12 @@ pub enum Error {
     #[error("invalid id: {0}")]
     InvalidId(String),
 
+    /// The recovery phrase is no longer held in memory: it is released after
+    /// onboarding (ADR-HS-008). A host that can unwrap the stored seed may
+    /// re-derive it on an explicit request.
+    #[error("recovery phrase released: it is kept only until onboarding confirms it")]
+    PhraseReleased,
+
     /// The request was malformed.
     #[error("invalid request: {0}")]
     InvalidRequest(String),

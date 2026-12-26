@@ -13,17 +13,16 @@
 #   4. Zero egress (journey f): no internet connection attempt, allowed or
 #      blocked, by the app or its WebView2 processes during the run.
 #   5. Uninstall (msiexec /x) and check %APPDATA%\Hearth for key material in the
-#      clear (journey e, AC-WIN-6). Until P13.1 the plaintext identity.seed is a
-#      known failure: it is reported, and fails the run only with
-#      -RequireNoPlaintextSeed (P13.1 turns that on).
+#      clear (journey e, AC-WIN-6). Since P13.1 the seed is wrapped under a key in
+#      Windows Credential Manager and only identity.sealed (ciphertext) may
+#      remain, so a plaintext identity.seed or any raw 32-byte file fails the run.
 #
 # Writes summary.json and summary.md to -Out, next to the journey screenshots.
 #
-# Usage: pwsh -File apps/e2e/windows/run-windows.ps1 -Msi <path> -Out <dir> [-RequireNoPlaintextSeed]
+# Usage: pwsh -File apps/e2e/windows/run-windows.ps1 -Msi <path> -Out <dir>
 param(
   [Parameter(Mandatory = $true)] [string] $Msi,
-  [Parameter(Mandatory = $true)] [string] $Out,
-  [switch] $RequireNoPlaintextSeed
+  [Parameter(Mandatory = $true)] [string] $Out
 )
 
 $ErrorActionPreference = "Stop"
@@ -133,17 +132,15 @@ $results.uninstall = if ($p.ExitCode -eq 0 -and -not (Test-Path $app.FullName)) 
 if ($results.uninstall -ne "PASS") { $failed = $true }
 
 $dataDir = Join-Path $env:APPDATA "Hearth"
-$seed = Join-Path $dataDir "identity.seed"
 # A raw 32-byte file in the data directory is the shape of a seed in the clear.
+# The sealed seed (identity.sealed, 66 bytes of ciphertext) is expected.
 $suspect = @(Get-ChildItem $dataDir -File -Recurse -ErrorAction SilentlyContinue |
   Where-Object { $_.Name -eq "identity.seed" -or $_.Length -eq 32 })
 if ($suspect.Count -eq 0) {
   $results.no_plaintext_seed = "PASS"
-} elseif ($RequireNoPlaintextSeed) {
+} else {
   $results.no_plaintext_seed = "FAIL: $($suspect.FullName -join ', ')"
   $failed = $true
-} else {
-  $results.no_plaintext_seed = "KNOWN FAILURE (until P13.1, AC-WIN-6): $($suspect.FullName -join ', ')"
 }
 
 # ---- Clean up and report ---------------------------------------------------------------

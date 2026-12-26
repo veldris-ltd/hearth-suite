@@ -34,9 +34,10 @@ pub struct HearthCore {
     identity: Identity,
     ember: Ember<Box<dyn InferenceBackend>>,
     sync: SyncConfig,
-    /// The BIP-39 recovery phrase for this identity's master seed, kept so the
-    /// onboarding flow can show the real words (seam #7).
-    recovery_phrase: String,
+    /// The BIP-39 recovery phrase for this identity's master seed, kept only
+    /// until onboarding confirms the user saved it (seam #7, ADR-HS-008). The
+    /// type zeroises on drop, so releasing it wipes the words from memory.
+    recovery_phrase: Option<RecoveryPhrase>,
     /// The offline dictionary/thesaurus (seam #9). The embedded CC0 sample here;
     /// a production build loads the full WordNet/Wiktionary dataset.
     lexicon: Lexicon,
@@ -55,9 +56,7 @@ impl HearthCore {
     ) -> Result<Self> {
         let store = Store::open(path, identity_seed)?;
         let identity = Identity::from_seed(identity_seed)?;
-        let recovery_phrase = RecoveryPhrase::from_seed(identity_seed)?
-            .as_str()
-            .to_owned();
+        let recovery_phrase = Some(RecoveryPhrase::from_seed(identity_seed)?);
         let ember = Ember::new(backend);
         Ok(Self {
             store,
@@ -84,13 +83,29 @@ impl HearthCore {
         backend: Box<dyn InferenceBackend>,
     ) -> Result<Self> {
         let seed = RecoveryPhrase::parse(phrase)?.to_seed()?;
-        Self::open(path, &seed, backend)
+        Self::open(path, seed.expose(), backend)
     }
 
     /// This identity's recovery phrase (24 BIP-39 words), to show once during
     /// onboarding so the user can back it up.
-    pub fn recovery_phrase(&self) -> &str {
-        &self.recovery_phrase
+    ///
+    /// # Errors
+    /// Returns [`Error::PhraseReleased`] once [`release_recovery_phrase`]
+    /// has run.
+    ///
+    /// [`release_recovery_phrase`]: Self::release_recovery_phrase
+    pub fn recovery_phrase(&self) -> Result<&str> {
+        self.recovery_phrase
+            .as_ref()
+            .map(RecoveryPhrase::as_str)
+            .ok_or(Error::PhraseReleased)
+    }
+
+    /// Drop the recovery phrase from memory once onboarding has confirmed the
+    /// user saved it, or at start-up when onboarding is already complete
+    /// (`AC-SEC-16`). The words are zeroised. Idempotent.
+    pub fn release_recovery_phrase(&mut self) {
+        self.recovery_phrase = None;
     }
 
     // ---- bundles & documents ----------------------------------------------

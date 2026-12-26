@@ -201,3 +201,27 @@ fn c_abi_dispatch() {
 
     unsafe { hearth_core_free(handle) };
 }
+
+/// AC-SEC-16 (ADR-HS-008): the core holds the recovery phrase only until
+/// onboarding releases it; afterwards the method reports it as released.
+#[test]
+fn recovery_phrase_is_released_after_onboarding() {
+    let (mut core, _dir) = open_core([5u8; 32], "unused");
+    let words = call_json(&mut core, r#"{"method":"recovery_phrase","params":{}}"#);
+    assert!(words.starts_with(r#"{"ok":""#), "{words}");
+    assert_eq!(core.recovery_phrase().unwrap().split(' ').count(), 24);
+
+    let released = call_json(
+        &mut core,
+        r#"{"method":"release_recovery_phrase","params":{}}"#,
+    );
+    assert_eq!(released, r#"{"ok":null}"#);
+    let after = call_json(&mut core, r#"{"method":"recovery_phrase","params":{}}"#);
+    assert!(
+        after.starts_with(r#"{"error":"recovery phrase released"#),
+        "{after}"
+    );
+    // Releasing again is harmless.
+    core.release_recovery_phrase();
+    assert!(core.recovery_phrase().is_err());
+}

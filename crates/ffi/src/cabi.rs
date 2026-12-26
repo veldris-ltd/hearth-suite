@@ -137,7 +137,11 @@ pub(crate) fn dispatch(core: &mut HearthCore, method: &str, params: Value) -> Re
         }
         "lexicon_dataset" => core.lexicon_dataset()?,
         "identity_public" => json!(core.identity_public()),
-        "recovery_phrase" => json!(core.recovery_phrase()),
+        "recovery_phrase" => json!(core.recovery_phrase()?),
+        "release_recovery_phrase" => {
+            core.release_recovery_phrase();
+            json!(null)
+        }
         "seal" => json_of(&core.seal(&from_value::<SealRequest>(params)?)?)?,
         "unseal" => json_of(&core.unseal(&from_value::<SealedDto>(params)?)?)?,
         "verify" => {

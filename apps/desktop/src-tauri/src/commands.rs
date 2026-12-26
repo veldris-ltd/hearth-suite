@@ -99,6 +99,7 @@ fn now_unix_ms() -> i64 {
 /// Returns a message if the phrase is invalid or the store cannot be reopened.
 #[tauri::command]
 pub fn restore_identity(state: State<'_, AppState>, phrase: String) -> Result<(), String> {
+    let phrase = zeroize::Zeroizing::new(phrase);
     let result = state.restore_from_phrase(&phrase);
     state.record(&Event::IdentityRestore {
         outcome: if result.is_ok() {
@@ -108,4 +109,15 @@ pub fn restore_identity(state: State<'_, AppState>, phrase: String) -> Result<()
         },
     });
     result
+}
+
+/// Show the recovery phrase in Settings > Recovery, on request (ADR-HS-008).
+///
+/// The core releases its copy of the phrase after onboarding, so this
+/// re-derives it from the sealed seed through OS custody each time.
+#[tauri::command]
+pub fn reveal_recovery_phrase(state: State<'_, AppState>) -> Result<String, String> {
+    state
+        .reveal_recovery_phrase()
+        .map(|words| words.as_str().to_owned())
 }

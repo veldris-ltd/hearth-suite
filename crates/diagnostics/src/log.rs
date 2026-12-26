@@ -75,6 +75,12 @@ pub enum Event {
         /// How it ended.
         outcome: Outcome,
     },
+    /// A plaintext `identity.seed` from an earlier build was wrapped under OS
+    /// custody and destroyed (P13.1, `AC-SEC-14`). The seed is never logged.
+    SeedMigration {
+        /// How it ended.
+        outcome: Outcome,
+    },
     /// A diagnostics archive was exported (or the save was cancelled).
     DiagnosticsExport {
         /// How it ended.
@@ -106,6 +112,8 @@ impl Event {
             } | Self::UpdateInstall {
                 outcome: Outcome::Failed
             } | Self::IdentityRestore {
+                outcome: Outcome::Failed
+            } | Self::SeedMigration {
                 outcome: Outcome::Failed
             } | Self::DiagnosticsExport {
                 outcome: Outcome::Failed

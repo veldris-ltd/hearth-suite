@@ -75,6 +75,10 @@ export class Onboarding {
   private finish(): void {
     this.overlay?.remove();
     this.overlay = null;
+    // The user has saved the words (or typed them to restore): drop them from
+    // this view and from the core's memory (P13.1, AC-SEC-16).
+    this.phrase = "";
+    void this.client.releaseRecoveryPhrase().catch(() => undefined);
     this.options.onDone();
   }
 

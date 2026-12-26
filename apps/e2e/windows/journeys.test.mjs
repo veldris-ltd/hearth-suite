@@ -146,6 +146,40 @@ test("ac_win_5: onboarding is not shown again after a relaunch", async () => {
   });
 });
 
+test("ac_sec_16: the core drops the phrase after onboarding; Settings reveals it through custody", async () => {
+  assert.ok(state.phrase, "first run did not record a phrase");
+  await withApp("phrase-release", async (s) => {
+    // The workspace releases the phrase once preferences show onboarding done.
+    await until(
+      async () => {
+        try {
+          await s.core("recovery_phrase");
+          return false;
+        } catch (e) {
+          return /recovery phrase released/.test(String(e));
+        }
+      },
+      { what: "the core to release the recovery phrase" },
+    );
+    // Settings > Identity & keys: Reveal re-derives the words from the sealed
+    // seed through OS custody (ADR-HS-008), and Hide forgets them.
+    await (await s.find(".hb-rail__avatar")).click();
+    await s.clickButton("Identity & keys");
+    await s.execute("window.confirm = () => true;");
+    await s.clickButton("Reveal recovery phrase");
+    await until(async () => (await s.count(".hb-settings__word")) === 24, {
+      what: "24 words in Settings",
+    });
+    const words = await s.execute(
+      "return [...document.querySelectorAll('.hb-settings__word')].map(w => w.lastChild.textContent)",
+    );
+    assert.equal(words.join(" "), state.phrase);
+    await shot(s, "settings-recovery");
+    await s.clickButton("Hide");
+    assert.equal(await s.count(".hb-settings__word"), 0);
+  });
+});
+
 test("ac_win_5: Writer takes text and Sheets evaluates a formula", async () => {
   await withApp("modules", async (s) => {
     let before = await s.core("list_bundles");

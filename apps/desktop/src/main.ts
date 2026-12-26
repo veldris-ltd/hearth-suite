@@ -175,7 +175,18 @@ async function buildInfo(): Promise<SettingsOptions> {
     buildCommit: __HEARTH_BUILD_COMMIT__ || undefined,
     channel: __HEARTH_UPDATE_CHANNEL__ || undefined,
     about: hasTauri() ? aboutDetails : undefined,
+    revealRecoveryPhrase: hasTauri() ? revealRecoveryPhrase : undefined,
   };
+}
+
+/**
+ * Settings > Recovery: the shell unwraps the sealed seed through OS custody and
+ * re-derives the words on request (P13.1, ADR-HS-008). The core no longer holds
+ * them after onboarding.
+ */
+async function revealRecoveryPhrase(): Promise<string> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string>("reveal_recovery_phrase");
 }
 
 /** The subset of the shell's `about_info` reply that About shows (P12.4). */

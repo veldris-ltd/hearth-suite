@@ -6,6 +6,8 @@ flowchart TB
         core["Hearth Suite Core"]
         vault[("Encrypted Vault + SQLite")]
         ember["Ember Runtime"]
+        sealed[("identity.sealed (ciphertext)")]
+        osstore[("OS secret store: wrapping key only")]
     end
     subgraph tb_net["Trust Boundary: Network (untrusted)"]
         tls["TLS 1.3 channel"]
@@ -19,6 +21,8 @@ flowchart TB
     ui --> core
     core --> vault
     core --> ember
+    core -->|sealed seed, AES-256-GCM| sealed
+    core -->|wrapping key, per user| osstore
     core -->|encrypted blobs only| tls
     tls --> relay
     core -->|fetch public keys| tls

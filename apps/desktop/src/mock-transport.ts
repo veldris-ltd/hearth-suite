@@ -96,6 +96,8 @@ export class MockTransport implements Transport {
   private readonly store: MockStore = createMockStore({
     tables: [{ bundleId: "b3", name: "Contacts" }],
   });
+  /** Set by `release_recovery_phrase`, as the core does (ADR-HS-008). */
+  private phraseReleased = false;
 
   constructor() {
     // Give the demo bundles real, listable documents so the Portfolio contents
@@ -150,7 +152,14 @@ export class MockTransport implements Transport {
         ) as unknown as T;
       case "identity_public":
         return "pk_demo_0001" as unknown as T;
+      case "release_recovery_phrase":
+        this.phraseReleased = true;
+        return null as unknown as T;
       case "recovery_phrase":
+        // Mirrors the core: the words are gone once onboarding releases them.
+        if (this.phraseReleased) {
+          throw new Error("recovery phrase released: it is kept only until onboarding confirms it");
+        }
         // A real, valid 24-word BIP-39 mnemonic (the all-zero-entropy test
         // vector) so the preview shows the genuine layout, not faked words.
         return ("abandon abandon abandon abandon abandon abandon abandon abandon " +

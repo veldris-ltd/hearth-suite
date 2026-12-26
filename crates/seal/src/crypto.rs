@@ -9,7 +9,7 @@
 //!   (FIPS 205, [`slh_dsa`]) as an archival option.
 //! - **Bulk content**: AES-256-GCM ([`aes_gcm`]).
 
-use aes_gcm::aead::{Aead, KeyInit};
+use aes_gcm::aead::{Aead, KeyInit, Payload};
 use aes_gcm::{Aes256Gcm, Key as AesKey, Nonce};
 use hkdf::Hkdf;
 use ml_kem::kem::Decapsulate;
@@ -100,6 +100,45 @@ pub(crate) fn aead_open(key: &[u8; 32], blob: &[u8]) -> Result<Vec<u8>> {
     let cipher = Aes256Gcm::new(AesKey::<Aes256Gcm>::from_slice(key));
     cipher
         .decrypt(Nonce::from_slice(nonce), ciphertext)
+        .map_err(|_| Error::Crypto("aead authentication failed".to_owned()))
+}
+
+/// Encrypt `plaintext` under a 256-bit key with associated data, returning
+/// `nonce || ciphertext`. The associated data is authenticated, not encrypted.
+pub(crate) fn aead_seal_aad(key: &[u8; 32], plaintext: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
+    let cipher = Aes256Gcm::new(AesKey::<Aes256Gcm>::from_slice(key));
+    let nonce_bytes = random_array::<AES_NONCE_LEN>()?;
+    let ciphertext = cipher
+        .encrypt(
+            Nonce::from_slice(&nonce_bytes),
+            Payload {
+                msg: plaintext,
+                aad,
+            },
+        )
+        .map_err(|e| Error::Crypto(format!("aead encrypt: {e}")))?;
+    let mut out = Vec::with_capacity(AES_NONCE_LEN + ciphertext.len());
+    out.extend_from_slice(&nonce_bytes);
+    out.extend_from_slice(&ciphertext);
+    Ok(out)
+}
+
+/// Decrypt a `nonce || ciphertext` blob sealed with [`aead_seal_aad`]; fails on
+/// tampering, a wrong key, or different associated data.
+pub(crate) fn aead_open_aad(key: &[u8; 32], blob: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
+    if blob.len() < AES_NONCE_LEN {
+        return Err(Error::Crypto("aead blob too short".to_owned()));
+    }
+    let (nonce, ciphertext) = blob.split_at(AES_NONCE_LEN);
+    let cipher = Aes256Gcm::new(AesKey::<Aes256Gcm>::from_slice(key));
+    cipher
+        .decrypt(
+            Nonce::from_slice(nonce),
+            Payload {
+                msg: ciphertext,
+                aad,
+            },
+        )
         .map_err(|_| Error::Crypto("aead authentication failed".to_owned()))
 }
 

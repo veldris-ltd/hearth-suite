@@ -24,11 +24,11 @@ fn phrase_round_trips_the_app_seed_and_reconstructs_identity() {
 
     // Parsing the displayed words back recovers the exact seed.
     let reparsed = RecoveryPhrase::parse(phrase.as_str()).unwrap();
-    assert_eq!(reparsed.to_seed().unwrap(), seed);
+    assert_eq!(reparsed.to_seed().unwrap().expose(), &seed);
 
     // And the identity rebuilt on a "fresh device" matches byte for byte.
     let original = Identity::from_seed(&seed).unwrap();
-    let restored = Identity::from_seed(&reparsed.to_seed().unwrap()).unwrap();
+    let restored = Identity::from_seed(reparsed.to_seed().unwrap().expose()).unwrap();
     assert_eq!(restored.id(), original.id());
     assert_eq!(restored.public().to_bytes(), original.public().to_bytes());
 
@@ -80,6 +80,7 @@ fn private_key_is_protected_at_rest() {
     assert!(
         !encrypted
             .sealed_seed
+            .to_bytes()
             .windows(master.len())
             .any(|w| w == master.as_slice()),
         "master seed leaked into the keystore"

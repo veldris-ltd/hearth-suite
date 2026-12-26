@@ -102,8 +102,11 @@ problem.
    commit, update channel and on-device AI model lines.
 7. Take a screenshot of steps 4, 5 and 6 and file them with the build number.
 
-Until P13.1 lands, the identity seed is still stored unencrypted under `%APPDATA%\Hearth`. Do not use
-test builds for real documents.
+The identity seed is wrapped at rest (P13.1, ADR-HS-008): `%APPDATA%\Hearth` holds only
+`identity.sealed`, and the key that opens it is in Windows Credential Manager under
+`app.hearth-suite.identity`. A build from before P13.1 leaves a plaintext `identity.seed`, which the
+first launch of a newer build migrates and deletes. Test builds are still for test data only: they
+can lose work.
 
 ## 5. Trust the test certificate (tester machines)
 
@@ -218,7 +221,7 @@ Writer and Sheets persistence is reported as a known failure (`todo`) until thos
 **On Windows (CI).** Run the `windows-test` workflow with `e2e` ticked (the default). The `windows-e2e` job installs the MSI on a fresh runner and runs `apps/e2e/windows/run-windows.ps1`. The script adds three checks the journeys cannot make themselves:
 - **Silent install and uninstall:** `msiexec /qn` and `msiexec /x`.
 - **Zero egress:** internet access for the app and WebView2 is blocked and audited, and any connection attempt fails the run.
-- **No key material left in the clear** after uninstall. This is reported as a known failure until P13.1.
+- **No key material left in the clear** after uninstall (AC-WIN-6): a plaintext `identity.seed` or any raw 32-byte file in `%APPDATA%\Hearth` fails the run. Only `identity.sealed` (ciphertext) may remain.
 
 Screenshots, logs and `summary.md` are in the `windows-e2e-…` artefact.
 

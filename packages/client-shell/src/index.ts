@@ -798,6 +798,11 @@ export function mountWorkspace(
           onRestore: options.onRestore,
           onDone: () => setOnboarded(),
         }).open();
+      } else {
+        // Onboarding is done, so the core has no reason to hold the recovery
+        // phrase in memory (P13.1, AC-SEC-16). Settings re-derives it on
+        // request through the shell's `revealRecoveryPhrase`.
+        void client.releaseRecoveryPhrase().catch(() => undefined);
       }
     });
   }

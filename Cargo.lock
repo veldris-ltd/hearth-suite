@@ -97,6 +97,7 @@ dependencies = [
  "blake2",
  "cpufeatures 0.3.1",
  "password-hash",
+ "zeroize",
 ]
 
 [[package]]
@@ -132,6 +133,7 @@ dependencies = [
  "bitcoin_hashes",
  "serde",
  "unicode-normalization",
+ "zeroize",
 ]
 
 [[package]]
@@ -775,6 +777,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-custody"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "getrandom 0.3.4",
+ "hearth-key-manager",
+ "hearth-seal",
+ "hex",
+ "tempfile",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "hearth-diagnostics"
 version = "0.0.0"
 dependencies = [
@@ -836,9 +852,7 @@ dependencies = [
 name = "hearth-key-manager"
 version = "0.0.0"
 dependencies = [
- "argon2",
  "bip39",
- "chacha20poly1305",
  "getrandom 0.3.4",
  "hearth-seal",
  "hex",
@@ -846,6 +860,7 @@ dependencies = [
  "sha2",
  "thiserror 2.0.21",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -913,6 +928,7 @@ name = "hearth-seal"
 version = "0.0.0"
 dependencies = [
  "aes-gcm",
+ "argon2",
  "getrandom 0.3.4",
  "hex",
  "hkdf",
@@ -924,6 +940,7 @@ dependencies = [
  "slh-dsa",
  "thiserror 2.0.21",
  "x25519-dalek",
+ "zeroize",
 ]
 
 [[package]]
@@ -2284,6 +2301,20 @@ name = "zeroize"
 version = "1.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e13084392c5e4bc371903e2935a5eaeed24905a7511356b883835e18a78f6879"
+dependencies = [
+ "zeroize_derive",
+]
+
+[[package]]
+name = "zeroize_derive"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c50655cbb0fe3fc43170059e702f1ce5e19b84cec58dc87b037a09935c2f328"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "zip"
