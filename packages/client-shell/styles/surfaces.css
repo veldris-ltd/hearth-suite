@@ -921,3 +921,43 @@
 .hb-pair__scan {
   margin-block-start: var(--hb-space-2);
 }
+
+/* Help > About build details and Help > Export diagnostics (P12.4). */
+.hb-settings__facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--hb-space-1) var(--hb-space-3);
+  margin: var(--hb-space-3) 0;
+  text-align: start;
+}
+.hb-settings__fact-term {
+  color: var(--hb-color-text-muted);
+  font-size: var(--hb-text-caption);
+}
+.hb-settings__fact-value {
+  margin: 0;
+  font-family: var(--hb-font-mono);
+  font-size: var(--hb-text-caption);
+  overflow-wrap: anywhere;
+}
+.hb-help__support {
+  margin-top: var(--hb-space-3);
+  padding-top: var(--hb-space-2);
+  border-block-start: var(--hb-stroke-hair) solid var(--hb-color-border);
+}
+.hb-help__support-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--hb-space-2);
+  margin-top: var(--hb-space-2);
+}
+.hb-help__status {
+  /* Always rendered: a live region must exist before its text changes, or
+     screen readers such as Narrator may not announce the result. */
+  min-height: 1lh;
+  margin: var(--hb-space-1) 0 0;
+}
+.hb-settings__about:focus-visible {
+  outline: var(--hb-size-focus-ring) solid var(--hb-color-ring);
+  outline-offset: -2px;
+}

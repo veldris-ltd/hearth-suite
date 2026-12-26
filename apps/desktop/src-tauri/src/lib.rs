@@ -8,9 +8,11 @@
 
 mod backend;
 mod commands;
+mod diagnostics;
 mod state;
 mod updater;
 
+use hearth_diagnostics::log::Event;
 use tauri::Manager;
 
 use state::AppState;
@@ -24,8 +26,12 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let state = AppState::initialise().map_err(std::io::Error::other)?;
+            state.record(&Event::AppStarted {
+                version: app.package_info().version.to_string(),
+            });
             app.manage(state);
             Ok(())
         })
@@ -33,6 +39,8 @@ pub fn run() {
             commands::hearth_invoke,
             commands::restore_identity,
             commands::schedule_reminders,
+            diagnostics::about_info,
+            diagnostics::export_diagnostics,
             updater::check_for_update,
             updater::install_update,
         ])

@@ -3,6 +3,7 @@
 use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use hearth_diagnostics::log::{Event, Outcome};
 use serde::Deserialize;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_notification::NotificationExt;
@@ -17,10 +18,19 @@ use crate::state::AppState;
 /// `HearthClient` transport speaks this protocol.
 #[tauri::command]
 pub fn hearth_invoke(state: State<'_, AppState>, request: String) -> String {
-    match state.core.lock() {
+    let reply = match state.core.lock() {
         Ok(mut core) => hearth_ffi::call_json(&mut core, &request),
         Err(_) => r#"{"error":"core lock poisoned"}"#.to_owned(),
+    };
+    if reply.starts_with(r#"{"error""#) {
+        // Only the method name is logged, never parameters or error text.
+        let method = serde_json::from_str::<serde_json::Value>(&request)
+            .ok()
+            .and_then(|v| v.get("method")?.as_str().map(str::to_owned))
+            .unwrap_or_default();
+        state.record(&Event::core_call_failed(&method));
     }
+    reply
 }
 
 /// One reminder to schedule: what to show and when (epoch milliseconds).
@@ -89,5 +99,13 @@ fn now_unix_ms() -> i64 {
 /// Returns a message if the phrase is invalid or the store cannot be reopened.
 #[tauri::command]
 pub fn restore_identity(state: State<'_, AppState>, phrase: String) -> Result<(), String> {
-    state.restore_from_phrase(&phrase)
+    let result = state.restore_from_phrase(&phrase);
+    state.record(&Event::IdentityRestore {
+        outcome: if result.is_ok() {
+            Outcome::Ok
+        } else {
+            Outcome::Failed
+        },
+    });
+    result
 }

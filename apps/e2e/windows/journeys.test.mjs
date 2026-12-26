@@ -269,6 +269,37 @@ test("ac_win_5: Seal, unseal and verify through the installed core", async () =>
   });
 });
 
+test("ac_win_7: Help offers About with build details and Export diagnostics", async () => {
+  await withApp("help-about", async (s) => {
+    await dismissCoach(s);
+    await (await s.find('.hb-rail__help[aria-label="Help"]')).click();
+    await s.find('[role="dialog"][aria-label="Help"]');
+    // The export itself opens a native save dialog, which WebDriver cannot
+    // drive; its content is covered by crates/diagnostics/tests/ac_win_7.rs.
+    assert.equal(
+      await s.count('[aria-describedby="hb-help-diagnostics-note"]'),
+      1,
+      "Export diagnostics is missing from Help",
+    );
+    await shot(s, "help-support");
+    await s.clickButton("About Hearth Suite");
+    const facts = await s.find('dl[aria-label="Build details"]');
+    const text = await facts.text();
+    for (const label of [
+      "Version",
+      "Commit",
+      "Update channel",
+      "On-device AI model",
+      "Model hash",
+    ]) {
+      assert.match(text, new RegExp(label), `About is missing ${label}`);
+    }
+    // No GGUF backend yet: About must say so rather than show a made-up hash.
+    assert.match(text, /No local model installed/);
+    await shot(s, "about");
+  });
+});
+
 test("ac_win_5: restoring from the recovery phrase rebuilds the same identity", async () => {
   assert.ok(state.phrase, "first run did not record a phrase");
   wipeData();

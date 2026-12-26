@@ -19,13 +19,27 @@ const MODULE_LABEL: Record<string, string> = {
   general: "Getting around",
 };
 
+/** Host actions offered at the foot of Help (P12.4). */
+export interface HelpActions {
+  /** Open Settings > About. */
+  onAbout?: () => void;
+  /**
+   * Export a diagnostics archive the user saves themselves. Resolves to where
+   * it was saved, or null if they cancelled. Desktop only.
+   */
+  onExportDiagnostics?: () => Promise<string | null>;
+}
+
 /** The searchable Help surface. */
 export class HelpView {
   private overlay: HTMLElement | null = null;
   private listHost: HTMLElement | null = null;
   private effort: Effort = resolveEffort();
 
-  constructor(private readonly client: HearthClient) {}
+  constructor(
+    private readonly client: HearthClient,
+    private readonly actions: HelpActions = {},
+  ) {}
 
   /** Open the Help index, optionally focused on a module's topics. */
   open(focusModule?: string): void {
@@ -77,6 +91,10 @@ export class HelpView {
     search.addEventListener("input", () => this.renderList(searchHelp(search.value)));
 
     card.append(head, ember, search, this.listHost);
+    const support = this.renderSupport();
+    if (support) {
+      card.append(support);
+    }
     overlay.append(card);
     document.body.append(overlay);
     this.overlay = overlay;
@@ -89,6 +107,76 @@ export class HelpView {
   }
 
   private onKey: ((event: KeyboardEvent) => void) | null = null;
+
+  /** About and Export diagnostics, when the host offers them. */
+  private renderSupport(): HTMLElement | null {
+    const { onAbout, onExportDiagnostics } = this.actions;
+    if (!onAbout && !onExportDiagnostics) {
+      return null;
+    }
+    const section = el("section", {
+      class: "hb-help__support",
+      "aria-labelledby": "hb-help-support-title",
+    });
+    section.append(
+      el("h3", { class: "hb-help__group", id: "hb-help-support-title" }, "About and support"),
+    );
+    const buttons = el("div", { class: "hb-help__support-actions" });
+    const status = el("p", { class: "hb-help__status", role: "status", "aria-live": "polite" });
+    if (onAbout) {
+      const about = el("button", { class: cls.button, type: "button" }, "About Hearth Suite");
+      about.addEventListener("click", () => {
+        this.close();
+        onAbout();
+      });
+      buttons.append(about);
+    }
+    if (onExportDiagnostics) {
+      const exportButton = el(
+        "button",
+        {
+          class: cls.button,
+          type: "button",
+          "aria-describedby": "hb-help-diagnostics-note",
+        },
+        "Export diagnostics…",
+      ) as HTMLButtonElement;
+      exportButton.addEventListener("click", () => {
+        void this.exportDiagnostics(onExportDiagnostics, exportButton, status);
+      });
+      buttons.append(exportButton);
+      section.append(
+        buttons,
+        el(
+          "p",
+          { class: "hb-help__detail", id: "hb-help-diagnostics-note" },
+          "Saves a file for a bug report: versions, the operating system and webview build, and a log " +
+            "of app events. No documents, recovery words or keys. Nothing is sent.",
+        ),
+        status,
+      );
+      return section;
+    }
+    section.append(buttons, status);
+    return section;
+  }
+
+  private async exportDiagnostics(
+    run: () => Promise<string | null>,
+    button: HTMLButtonElement,
+    status: HTMLElement,
+  ): Promise<void> {
+    button.disabled = true;
+    status.textContent = "Choose where to save the diagnostics file…";
+    try {
+      const path = await run();
+      status.textContent = path ? `Diagnostics saved to ${path}` : "Export cancelled.";
+    } catch {
+      status.textContent = "Couldn't save the diagnostics file. Try another folder.";
+    } finally {
+      button.disabled = false;
+    }
+  }
 
   private close(): void {
     if (this.onKey) {

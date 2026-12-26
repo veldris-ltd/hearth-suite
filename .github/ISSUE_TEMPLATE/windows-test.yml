@@ -1,0 +1,94 @@
+name: Windows test build
+description: Report a problem found in a Hearth Suite Windows test or beta build
+title: "[Windows test] "
+labels: ["bug", "triage", "windows-test"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing Hearth Suite on Windows. The full guide is
+        `docs/testing/windows-test-programme.md`.
+
+        ⚠️ **This issue is public.** Never paste document content, recovery words or
+        keys. Test builds are for test data only. For a **security vulnerability**,
+        use private reporting (see `SECURITY.md`), not an issue.
+  - type: input
+    id: build
+    attributes:
+      label: Build
+      description: From Help > About Hearth Suite, the Version, Commit and Update channel lines.
+      placeholder: "e.g. 0.1.42 · 8514363 · beta"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: From Settings > System > About in Windows (edition, version and OS build).
+      placeholder: "e.g. Windows 11 Pro 23H2, OS build 22631.4602"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Install, uninstall or update
+        - First run and recovery phrase
+        - Writer
+        - Sheets
+        - Records
+        - Calendar
+        - Contacts
+        - Seals and Bundles
+        - On-device AI (Ember)
+        - Accessibility (keyboard, Narrator, contrast)
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: Exactly what you did, one step per line, from a known starting point.
+      placeholder: |
+        1. Opened Hearth Suite from the Start menu
+        2. …
+        3. …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+      description: What you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual
+      description: What happened instead. Add a screenshot if it helps (test data only).
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics file
+      description: |
+        Choose Help (the ? button) > Export diagnostics, save the file, then drag it here.
+        It holds versions, your Windows edition and build and WebView2 version, the names and sizes of Hearth
+        Suite's files and a log of app events, and never documents, recovery words or keys.
+        Open it first if you want to check what you are sharing.
+      placeholder: Drag the hearth-diagnostics-<version>.zip file here.
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirmation
+      options:
+        - label: This report and its attachments contain no real document content, recovery words or keys.
+          required: true
+        - label: This is not a security vulnerability (those are reported privately).
+          required: true

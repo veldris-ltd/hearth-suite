@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
 use std::sync::Mutex;
 
+use hearth_diagnostics::log::{Event, LocalLog};
 use hearth_ffi::HearthCore;
 use hearth_key_manager::RecoveryPhrase;
 
@@ -19,6 +20,10 @@ pub struct AppState {
     /// call bumps it so timers spawned by an earlier call become no-ops, which
     /// cancels stale reminders when the calendar is re-saved (seam #11).
     pub reminder_generation: AtomicU64,
+    /// The Hearth Suite data directory (e.g. `%APPDATA%\\Hearth`).
+    pub data_dir: PathBuf,
+    /// The local, redacted event log (`<data>/logs`, P12.4).
+    pub log: LocalLog,
 }
 
 impl AppState {
@@ -37,7 +42,15 @@ impl AppState {
         Ok(Self {
             core: Mutex::new(core),
             reminder_generation: AtomicU64::new(0),
+            log: LocalLog::new(dir.join("logs")),
+            data_dir: dir,
         })
+    }
+
+    /// Record a local diagnostics event. Logging never fails the operation it
+    /// describes, so a write error is ignored.
+    pub fn record(&self, event: &Event) {
+        let _ = self.log.record(event);
     }
 
     /// Restore the identity from a BIP-39 recovery phrase (seam #7).

@@ -29,6 +29,9 @@ tauri-plugin-notification = "2"
 # Native HTTP for CalDAV/ICS calendar subscriptions (bypasses the webview CORS
 # sandbox); the allow-list of reachable hosts lives in capabilities/default.json.
 tauri-plugin-http = "2"
+# Native save dialog for Help > Export diagnostics (P12.4): the user chooses
+# where the archive goes. Called from Rust only; no webview permission granted.
+tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 futures = "0.3"
@@ -38,6 +41,9 @@ getrandom = "0.3"
 # Fetch the signed TUF targets metadata from the release channel (rustls, no
 # system OpenSSL; consistent with the zero-egress, self-contained posture).
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+# OS name and build for Help > About and the diagnostics archive (same version
+# as hearth-ember-bridge, which uses it for the hardware profile).
+sysinfo = "0.36.1"
 
 # The Hearth Suite core, by path (these ARE workspace members).
 hearth-ffi = { path = "../../../crates/ffi" }
@@ -45,6 +51,7 @@ hearth-seal = { path = "../../../crates/seal" }
 hearth-key-manager = { path = "../../../crates/key-manager" }
 hearth-release = { path = "../../../crates/release" }
 hearth-ember-bridge = { path = "../../../crates/ember-bridge" }
+hearth-diagnostics = { path = "../../../crates/diagnostics" }
 
 [features]
 # Production builds embed assets via Tauri's custom protocol.

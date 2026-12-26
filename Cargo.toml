@@ -14,6 +14,7 @@ members = [
     "crates/release",
     "crates/admin-core",
     "crates/observability",
+    "crates/diagnostics",
     "crates/relay-core",
     "crates/key-directory-core",
 ]

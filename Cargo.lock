@@ -775,6 +775,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-diagnostics"
+version = "0.0.0"
+dependencies = [
+ "crc32fast",
+ "hearth-observability",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "hearth-ember-bridge"
 version = "0.0.0"
 dependencies = [

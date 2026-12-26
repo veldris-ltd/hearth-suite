@@ -96,8 +96,10 @@ problem.
 3. Start Hearth Suite from the Start menu.
 4. Complete onboarding. Confirm the 24 recovery words are shown.
 5. Create a Writer document, type a sentence, close the app, reopen it and confirm the text is
-   still there.
-6. Open Settings, About, and confirm it shows the version and build commit.
+   still there. Until the Writer and Sheets persistence fix lands this step is a known failure
+   (programme status, P12.3 findings): record it, do not hold the run.
+6. Open Help (the **?** button), choose About Hearth Suite, and confirm it shows the version, build
+   commit, update channel and on-device AI model lines.
 7. Take a screenshot of steps 4, 5 and 6 and file them with the build number.
 
 Until P13.1 lands, the identity seed is still stored unencrypted under `%APPDATA%\Hearth`. Do not use
@@ -129,7 +131,7 @@ Never import this certificate on a machine used for anything else.
 1. Install beta build N by hand (section 4, step 2).
 2. Publish build N+1 to the beta feed (section 7).
 3. Start Hearth Suite. The update panel offers N+1 and shows the three checks.
-4. Install it. After the restart, Settings, About shows version `0.1.<N+1>`.
+4. Install it. After the restart, Help, About Hearth Suite shows version `0.1.<N+1>`.
 
 ## 7. Set up the beta channel (maintainers)
 
@@ -240,3 +242,10 @@ HEARTH_E2E_FRESH=1 HEARTH_APP="$PWD/apps/desktop/src-tauri/target/debug/hearth-d
 ```
 
 Without `HEARTH_E2E_FRESH=1` the journeys refuse to start where Hearth Suite data already exists, so they never delete real work.
+
+## 9. Tester pack (AC-WIN-7)
+
+Testers follow `docs/testing/windows-test-programme.md`: certificate, install, update, and filing a bug
+with the **Windows test build** issue template and a diagnostics file from Help > Export diagnostics.
+The diagnostics archive is built by `crates/diagnostics` (tested in
+`crates/diagnostics/tests/ac_win_7.rs`); the shell side is `apps/desktop/src-tauri/src/diagnostics.rs`.

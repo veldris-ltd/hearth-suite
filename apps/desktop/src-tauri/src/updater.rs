@@ -23,11 +23,15 @@ use std::path::PathBuf;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use serde::Serialize;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::UpdaterExt;
 
 use hearth_release::{artifact_name_from_url, ReleaseMetadata, TrustedRoots};
 use hearth_seal::ReleaseVerifyingKey;
+
+use hearth_diagnostics::log::{Event, Outcome};
+
+use crate::state::AppState;
 
 /// The id of the pinned release-signing root key. Must match the signer's
 /// `--keyid` (`hearth-tuf-sign`) and the release-service's `HEARTH_ROOT_KEY_ID`.
@@ -185,11 +189,19 @@ async fn fetch_release_metadata() -> Result<String, String> {
 
 /// Check for a verified update (invoked from the webview on startup).
 #[tauri::command]
-pub async fn check_for_update() -> UpdateStatus {
-    match fetch_release_metadata().await {
+pub async fn check_for_update(app: AppHandle) -> UpdateStatus {
+    let status = match fetch_release_metadata().await {
         Ok(json) => evaluate(&json, current_version(), &pinned_roots()),
         Err(message) => UpdateStatus::Error { message },
-    }
+    };
+    app.state::<AppState>().record(&Event::UpdateCheck {
+        outcome: match status {
+            UpdateStatus::UpToDate => Outcome::UpToDate,
+            UpdateStatus::Available { .. } => Outcome::Available,
+            UpdateStatus::Error { .. } => Outcome::Failed,
+        },
+    });
+    status
 }
 
 /// Download and install a verified update, then relaunch.
@@ -206,6 +218,18 @@ pub async fn check_for_update() -> UpdateStatus {
 /// verification fails, no matching artifact is offered, or the install fails.
 #[tauri::command]
 pub async fn install_update(app: AppHandle) -> Result<(), String> {
+    let result = install_verified(&app).await;
+    // Success restarts the app inside `install_verified`, which logs it first.
+    if result.is_err() {
+        app.state::<AppState>().record(&Event::UpdateInstall {
+            outcome: Outcome::Failed,
+        });
+    }
+    result
+}
+
+/// The body of [`install_update`]; see its documentation.
+async fn install_verified(app: &AppHandle) -> Result<(), String> {
     // 1. Our independent trust gate: fetch + verify the TUF metadata.
     let json = fetch_release_metadata().await?;
     let metadata = ReleaseMetadata::from_json(&json).map_err(|e| e.to_string())?;
@@ -245,6 +269,9 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
     record_installed_version(verified.version());
 
     // 5. Relaunch into the freshly installed version (diverges).
+    app.state::<AppState>().record(&Event::UpdateInstall {
+        outcome: Outcome::Ok,
+    });
     app.restart();
 }
 

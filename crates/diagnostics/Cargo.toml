@@ -1,0 +1,26 @@
+[package]
+name = "hearth-diagnostics"
+description = "Local, redacted diagnostics for Hearth Suite testers: an allow-listed event log and a diagnostics archive the user saves themselves. No network path."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+# Deliberately small: no network, compression or archive crates. The archive is
+# written uncompressed by `zip.rs`, which also keeps the AC-WIN-7 byte search
+# meaningful (a secret cannot hide inside a deflate stream).
+[dependencies]
+crc32fast = "1.5.0"
+hearth-observability = { path = "../observability" }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.150"
+thiserror = "2.0.18"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true

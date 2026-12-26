@@ -12,12 +12,29 @@ import { buildStamp } from "./build-stamp.mjs";
 import { openPairDevice } from "./pair-device";
 import { toast } from "./toast";
 
-type SectionId = "identity" | "ai" | "sync" | "backup" | "updates" | "about";
+export type SectionId = "identity" | "ai" | "sync" | "backup" | "updates" | "about";
 
 /** A device paired for sync (seam-backed; supplied by the host when available). */
 export interface PairedDevice {
   id: string;
   name: string;
+}
+
+/**
+ * What the host knows about the running build, shown in Help > About (P12.4).
+ * Every field is optional; missing ones are shown as "Not reported".
+ */
+export interface AboutDetails {
+  /** Installed version. */
+  version?: string;
+  /** Short commit the build came from. */
+  commit?: string;
+  /** Update channel, e.g. "beta". */
+  channel?: string;
+  /** The on-device AI model tier, e.g. "Phi-3-mini (Q4)". */
+  emberTier?: string;
+  /** SHA-256 of the verified local model, or null when none is installed. */
+  modelSha256?: string | null;
 }
 
 /** Optional host hooks. Absent hooks degrade to honest seam labels. */
@@ -36,6 +53,8 @@ export interface SettingsOptions {
   removeDevice?: (id: string) => void;
   /** Scan another device's pairing code (native camera seam). */
   onScanPair?: () => Promise<string | null>;
+  /** Build details for About: channel, Ember tier and model hash (P12.4). */
+  about?: () => Promise<AboutDetails | undefined>;
 }
 
 const SECTIONS: Array<{ id: SectionId; label: string; glyph: Parameters<typeof icon>[0] }> = [
@@ -66,11 +85,17 @@ export class SettingsView {
   private recoveryPhrase: string | null = null;
   private phraseRevealed = false;
   private root: HTMLElement | null = null;
+  private about: AboutDetails | undefined;
 
   constructor(
     private readonly client: HearthClient,
     private readonly options: SettingsOptions = {},
-  ) {}
+    initialSection?: SectionId,
+  ) {
+    if (initialSection) {
+      this.section = initialSection;
+    }
+  }
 
   async mount(root: HTMLElement): Promise<void> {
     this.root = root;
@@ -88,6 +113,11 @@ export class SettingsView {
       this.recoveryPhrase = await this.client.recoveryPhrase();
     } catch {
       this.recoveryPhrase = null;
+    }
+    try {
+      this.about = await this.options.about?.();
+    } catch {
+      this.about = undefined;
     }
     // Reflect the persisted default Ember effort the editors also read.
     this.selectedTier = effortToTier(resolveEffort(), this.tiers.length);
@@ -565,20 +595,58 @@ export class SettingsView {
     return seg;
   }
 
+  /**
+   * The build facts testers quote in bug reports (AC-WIN-7): a description
+   * list, so a screen reader reads each label with its value.
+   */
+  private renderBuildDetails(): HTMLElement {
+    const about = this.about;
+    const version = about?.version ?? this.options.appVersion;
+    const commit = about?.commit ?? this.options.buildCommit;
+    const channel = about?.channel ?? this.options.channel;
+    let model = NOT_REPORTED;
+    if (about?.modelSha256 === null) {
+      model = "No local model installed";
+    } else if (about?.modelSha256) {
+      model = about.modelSha256;
+    }
+    const rows: Array<[string, string]> = [
+      ["Version", version ? buildStamp({ appVersion: version }) : buildStamp({})],
+      ["Commit", commit ? commit.slice(0, 7) : NOT_REPORTED],
+      ["Update channel", channel ?? NOT_REPORTED],
+      ["On-device AI model", about?.emberTier ?? NOT_REPORTED],
+      ["Model hash (SHA-256)", model],
+    ];
+    const list = el("dl", { class: "hb-settings__facts", "aria-label": "Build details" });
+    for (const [term, value] of rows) {
+      list.append(
+        el("dt", { class: "hb-settings__fact-term" }, term),
+        el("dd", { class: "hb-settings__fact-value" }, value),
+      );
+    }
+    return list;
+  }
+
   private renderAbout(): HTMLElement {
-    const panel = el("section", { class: "hb-settings__panel hb-settings__about" });
+    // About has nothing focusable, so the panel itself takes focus: keyboard
+    // users can then scroll it (WCAG 2.1.1; axe scrollable-region-focusable).
+    const panel = el("section", {
+      class: "hb-settings__panel hb-settings__about",
+      tabindex: "0",
+      "aria-labelledby": "hb-settings-about-title",
+    });
     const flame = el("div", { class: "hb-settings__about-flame" });
     flame.innerHTML = icon("flame", 56);
     panel.append(
       flame,
-      el("h1", { class: "hb-settings__h" }, "Hearth Suite"),
+      el("h1", { class: "hb-settings__h", id: "hb-settings-about-title" }, "Hearth Suite"),
       el("p", { class: "hb-settings__lede" }, "by Veldris Ltd."),
       el(
         "p",
         { class: "hb-settings__lede" },
         "Apache-2.0 · open-source, offline-first, privacy-first.",
       ),
-      el("p", { class: "hb-settings__row-meta" }, buildStamp(this.options)),
+      this.renderBuildDetails(),
       sectionLabel("Notices"),
     );
     const notices = el("div", { class: "hb-settings__stack" });
@@ -602,6 +670,8 @@ export class SettingsView {
   }
 }
 
+/** "Not reported" for a missing value, so About never invents one. */
+const NOT_REPORTED = "Not reported";
 /** A card row: icon · title/meta · optional action. */
 function settingsRow(
   glyph: Parameters<typeof icon>[0],

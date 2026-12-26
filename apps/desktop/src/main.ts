@@ -14,6 +14,7 @@ import {
   fetchCalDavTransport,
   type CalDavTransport,
   type FetchLike,
+  type AboutDetails,
   type SettingsOptions,
 } from "@hearth/client-shell";
 
@@ -147,6 +148,7 @@ if (root) {
         onScheduleReminders: scheduleReminders,
         calDavTransport: caldavTransport(),
         settings,
+        onExportDiagnostics: hasTauri() ? exportDiagnostics : undefined,
       });
       void checkForUpdates(root);
     });
@@ -172,5 +174,37 @@ async function buildInfo(): Promise<SettingsOptions> {
     appVersion,
     buildCommit: __HEARTH_BUILD_COMMIT__ || undefined,
     channel: __HEARTH_UPDATE_CHANNEL__ || undefined,
+    about: hasTauri() ? aboutDetails : undefined,
   };
+}
+
+/** The subset of the shell's `about_info` reply that About shows (P12.4). */
+interface AboutInfoReply {
+  build: { version: string; commit: string | null; channel: string | null };
+  ember: {
+    tier_name: string;
+    model: { status: "not_installed" } | { status: "verified"; file: string; sha256: string };
+  };
+}
+
+/** Help > About details from the native shell (`diagnostics::about_info`). */
+async function aboutDetails(): Promise<AboutDetails> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  const info = await invoke<AboutInfoReply>("about_info");
+  return {
+    version: info.build.version,
+    commit: info.build.commit ?? undefined,
+    channel: info.build.channel ?? undefined,
+    emberTier: info.ember.tier_name,
+    modelSha256: info.ember.model.status === "verified" ? info.ember.model.sha256 : null,
+  };
+}
+
+/**
+ * Help > Export diagnostics (AC-WIN-7): the shell asks where to save, then
+ * writes a local, redacted archive. Resolves to the path, or null if cancelled.
+ */
+async function exportDiagnostics(): Promise<string | null> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<string | null>("export_diagnostics");
 }

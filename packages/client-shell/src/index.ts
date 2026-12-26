@@ -62,13 +62,13 @@ import { parseSheetCsv } from "./sheet-merge.mjs";
 import { createVaultPreferenceStore } from "./vault-prefs.mjs";
 import type { TransparencyEntry } from "./key-verify";
 import { SearchPalette } from "./search-palette";
-import { SettingsView, type SettingsOptions } from "./settings-view";
+import { SettingsView, type SectionId, type SettingsOptions } from "./settings-view";
 import { toast } from "./toast";
 
 export type { OpenTarget } from "@hearth/shell";
 export { fetchCalDavTransport, basicAuthHeader } from "./caldav.mjs";
 export type { CalDavTransport, FetchLike } from "./caldav.mjs";
-export type { SettingsOptions } from "./settings-view";
+export type { AboutDetails, SettingsOptions } from "./settings-view";
 
 /**
  * The Sheets→Writer chart bridge: a registry of chart source data keyed by
@@ -326,6 +326,12 @@ export interface WorkspaceOptions {
    * the honest "developer build" and seam labels.
    */
   settings?: SettingsOptions;
+  /**
+   * Help > Export diagnostics (P12.4, AC-WIN-7): build a local, redacted
+   * diagnostics archive and save it where the user chooses. Resolves to the
+   * saved path, or null if cancelled. Desktop only; absent elsewhere.
+   */
+  onExportDiagnostics?: () => Promise<string | null>;
 }
 
 interface RailEntry {
@@ -582,11 +588,11 @@ export function mountWorkspace(
     }
   };
 
-  const showSettings = async (): Promise<void> => {
+  const showSettings = async (section?: SectionId): Promise<void> => {
     setActive("settings");
     setCrumb("Settings");
     try {
-      await new SettingsView(client, options.settings).mount(content);
+      await new SettingsView(client, options.settings, section).mount(content);
     } catch (error) {
       fail(error);
     }
@@ -594,7 +600,10 @@ export function mountWorkspace(
 
   /** Open the searchable, task-oriented help index (AC-WKS-G4). */
   const showHelp = (focusModule?: string): void => {
-    new HelpView(client).open(focusModule);
+    new HelpView(client, {
+      onAbout: () => void showSettings("about"),
+      onExportDiagnostics: options.onExportDiagnostics,
+    }).open(focusModule);
   };
 
   // A pending legacy import: set when the user opens a translated Works file,
