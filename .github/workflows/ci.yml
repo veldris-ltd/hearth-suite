@@ -229,6 +229,9 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          # P13.2: set HEARTH_BUNDLE_MODEL: "1" here once ADR-HS-009 and the
+          # 2.4 GB installer increase are approved. Until then release builds
+          # ship models.lock only and Ember reports "not installed".
         run: ci/desktop/package.sh ${{ matrix.platform }}
       - name: Build mobile core + web layer
         if: matrix.kind == 'mobile'

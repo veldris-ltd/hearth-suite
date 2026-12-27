@@ -77,6 +77,9 @@ fn full_surface_round_trip() {
             document: String::new(),
             request: "sum of A1 to A10".to_owned(),
             effort: EffortDto::Balanced,
+            selection: None,
+            context: None,
+            module: None,
         })
         .unwrap();
     assert!(response.device_local);

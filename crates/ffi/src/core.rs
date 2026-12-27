@@ -7,7 +7,9 @@ use base64::Engine;
 use uuid::Uuid;
 
 use hearth_crdt_sync::SyncConfig;
-use hearth_ember_bridge::{Context, Effort, Ember, InferenceBackend, ModelTier, Task};
+use hearth_ember_bridge::{
+    Chunk, Context, Effort, Ember, InferenceBackend, ModelTier, Module, Task,
+};
 use hearth_key_manager::RecoveryPhrase;
 use hearth_legacy_import::{decode_bytes, Decoded, LegacyFormat};
 use hearth_lexicon::Lexicon;
@@ -18,10 +20,12 @@ use serde_json::{json, Value};
 
 use crate::dto::{
     BundleSummary, CreateBundleRequest, DocTypeDto, DocumentContent, DocumentSummary, EffortDto,
-    EmberRequest, EmberResponse, EmberTierDto, FieldInfo, FieldValue, GrantDto, InsertRowRequest,
-    PreferenceEntry, RecordRowDto, RecordValueDto, SaveDocumentRequest, SealRequest, SealedDto,
-    SyncStatus, TableSummary, TaskDto, UpdateRowRequest,
+    EmberJobDto, EmberPollDto, EmberRequest, EmberResponse, EmberStatusDto, EmberTierDto,
+    FieldInfo, FieldValue, GrantDto, InsertRowRequest, ModuleDto, PreferenceEntry, RecordRowDto,
+    RecordValueDto, SaveDocumentRequest, SealRequest, SealedDto, SyncStatus, TableSummary, TaskDto,
+    UpdateRowRequest,
 };
+use crate::ember_jobs::{self, Jobs, Meta};
 use crate::error::{Error, Result};
 
 /// The unified Hearth Suite core: the single object the bindings drive.
@@ -33,6 +37,10 @@ pub struct HearthCore {
     store: Store,
     identity: Identity,
     ember: Ember<Box<dyn InferenceBackend>>,
+    /// Whether the on-device model is usable; set by the host (P13.2).
+    ember_status: EmberStatusDto,
+    /// Streaming Ember generations the UI polls.
+    jobs: Jobs,
     sync: SyncConfig,
     /// The BIP-39 recovery phrase for this identity's master seed, kept only
     /// until onboarding confirms the user saved it (seam #7, ADR-HS-008). The
@@ -62,6 +70,13 @@ impl HearthCore {
             store,
             identity,
             ember,
+            ember_status: EmberStatusDto {
+                state: "not_installed".to_owned(),
+                message: Some(hearth_ember_bridge::model::NOT_INSTALLED_MESSAGE.to_owned()),
+                model: None,
+                sha256: None,
+            },
+            jobs: Jobs::default(),
             sync: SyncConfig::default(),
             recovery_phrase,
             lexicon: Lexicon::sample(),
@@ -339,28 +354,121 @@ impl HearthCore {
 
     // ---- Ember -------------------------------------------------------------
 
+    /// Swap in the inference backend the host loaded, with its status: the
+    /// verified llama.cpp backend when ready, or a local message backend that
+    /// explains why not (P13.2, `AC-AI-7`, `AC-AI-12`).
+    pub fn set_ember_backend(
+        &mut self,
+        backend: Box<dyn InferenceBackend>,
+        status: EmberStatusDto,
+    ) {
+        self.ember = Ember::new(backend);
+        self.ember_status = status;
+    }
+
+    /// Whether Ember's on-device model is usable, and why not.
+    pub fn ember_status(&self) -> EmberStatusDto {
+        self.ember_status.clone()
+    }
+
+    fn ember_meta(&self, req: &EmberRequest) -> (Task, Context, Meta) {
+        let module = req.module.map_or(Module::Writer, module);
+        let mut context = Context::new(req.request.clone())
+            .with_document(req.document.clone())
+            .with_module(module);
+        if let Some(selection) = req.selection.as_ref().filter(|s| !s.is_empty()) {
+            context = context.with_selection(selection.clone());
+        }
+        if let Some(passages) = &req.context {
+            context = context.with_retrieved(
+                passages
+                    .iter()
+                    .enumerate()
+                    .map(|(i, text)| Chunk {
+                        id: format!("context-{i}"),
+                        text: text.clone(),
+                        score: 1.0,
+                    })
+                    .collect(),
+            );
+        }
+        let task = task(req.task);
+        let meta = Meta {
+            task,
+            module,
+            model: self.ember_model_name(),
+            device_local: true,
+        };
+        (task, context, meta)
+    }
+
+    fn ember_model_name(&self) -> String {
+        self.ember_status
+            .model
+            .clone()
+            .unwrap_or_else(|| self.ember.model().name().to_owned())
+    }
+
     /// Run an Ember request and collect the (device-local) completion.
+    /// Formula and Records Query replies are checked against the output
+    /// contract (`rejected` is set when they break it).
     ///
     /// # Errors
     /// Returns an error if inference fails.
     pub fn run_ember(&self, req: &EmberRequest) -> Result<EmberResponse> {
-        let context = Context::new(req.request.clone()).with_document(req.document.clone());
-        let generation = self.ember.run(task(req.task), &context, effort(req.effort));
+        let (task, context, meta) = self.ember_meta(req);
+        let generation = self.ember.run(task, &context, effort(req.effort));
         let device_local = generation.is_device_local();
         let text = futures::executor::block_on(generation.collect_text())?;
-        Ok(EmberResponse {
-            text,
-            model: self.ember.model().name().to_owned(),
-            device_local,
-        })
+        Ok(ember_jobs::finish(
+            &Meta {
+                device_local,
+                ..meta
+            },
+            &text,
+        ))
     }
 
-    /// The on-device Ember model tiers available, smallest first.
+    /// Start a streaming Ember generation; poll it with [`ember_poll`].
+    ///
+    /// [`ember_poll`]: Self::ember_poll
+    pub fn ember_start(&mut self, req: &EmberRequest) -> EmberJobDto {
+        let (task, context, meta) = self.ember_meta(req);
+        let generation = self.ember.run(task, &context, effort(req.effort));
+        let meta = Meta {
+            device_local: generation.is_device_local(),
+            ..meta
+        };
+        EmberJobDto {
+            job: self.jobs.start(generation.into_stream(), meta),
+        }
+    }
+
+    /// Text an Ember job produced since the last poll, and its checked
+    /// response once done.
+    ///
+    /// # Errors
+    /// [`Error::InvalidRequest`] if the job is unknown or already finished.
+    pub fn ember_poll(&self, job: u32) -> Result<EmberPollDto> {
+        self.jobs
+            .poll(job)
+            .ok_or_else(|| Error::InvalidRequest(format!("unknown Ember job {job}")))
+    }
+
+    /// Stop an Ember job; its next poll reports it done.
+    pub fn ember_cancel(&self, job: u32) {
+        self.jobs.cancel(job);
+    }
+
+    /// The on-device Ember model tiers, smallest first, with which one is
+    /// bundled and which one the core is running.
     ///
     /// Mobile clients default to the `mobile_default` tier (smallest viable Phi)
     /// and offer heavier tiers only as a Wi-Fi-gated, consented download
-    /// (`AC-MOB-2`).
+    /// (`AC-MOB-2`). The desktop panel labels itself with the `active` tier
+    /// (`AC-AI-12`).
     pub fn ember_tiers(&self) -> Vec<EmberTierDto> {
+        let active = self.ember.model();
         ModelTier::all()
             .into_iter()
             .map(|tier| EmberTierDto {
@@ -370,6 +478,8 @@ impl HearthCore {
                 supports_thinking: tier.supports_thinking(),
                 min_ram_mb: u32::try_from(tier.min_ram_mb()).unwrap_or(u32::MAX),
                 mobile_default: tier.is_mobile_default(),
+                bundled: tier.is_bundled(),
+                active: tier == active,
             })
             .collect()
     }
@@ -591,6 +701,15 @@ fn task(dto: TaskDto) -> Task {
         TaskDto::Continue => Task::Continue,
         TaskDto::Formula => Task::Formula,
         TaskDto::Query => Task::Query,
+    }
+}
+
+fn module(dto: ModuleDto) -> Module {
+    match dto {
+        ModuleDto::Writer => Module::Writer,
+        ModuleDto::Sheets => Module::Sheets,
+        ModuleDto::Records => Module::Records,
+        ModuleDto::Calendar => Module::Calendar,
     }
 }
 

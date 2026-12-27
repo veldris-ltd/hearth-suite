@@ -81,6 +81,12 @@ pub enum Event {
         /// How it ended.
         outcome: Outcome,
     },
+    /// Ember's bundled model was checked and loaded at start-up (P13.2):
+    /// `Failed` covers not installed, damaged and too little memory.
+    EmberModel {
+        /// How it ended.
+        outcome: Outcome,
+    },
     /// A diagnostics archive was exported (or the save was cancelled).
     DiagnosticsExport {
         /// How it ended.
@@ -114,6 +120,8 @@ impl Event {
             } | Self::IdentityRestore {
                 outcome: Outcome::Failed
             } | Self::SeedMigration {
+                outcome: Outcome::Failed
+            } | Self::EmberModel {
                 outcome: Outcome::Failed
             } | Self::DiagnosticsExport {
                 outcome: Outcome::Failed

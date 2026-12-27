@@ -333,7 +333,15 @@ function isDate(value) {
 
 /** Build a local Ember request for natural-language querying of a table. */
 export function buildQueryRequest(naturalLanguage, tableSummary, effort = "balanced") {
-  return { task: "query", document: tableSummary, request: naturalLanguage, effort };
+  // module "records": the core asks for one filter expression over the 14
+  // named operators and returns it parsed, or rejects it (P13.2).
+  return {
+    task: "query",
+    document: tableSummary,
+    request: naturalLanguage,
+    effort,
+    module: "records",
+  };
 }
 
 /** Build a local Ember request to refine an inferred CSV schema. */

@@ -27,4 +27,12 @@ min_ram_mb: number,
 /**
  * Whether this is the default tier on constrained mobile devices.
  */
-mobile_default: boolean, };
+mobile_default: boolean, 
+/**
+ * Whether the desktop installer bundles this tier's model.
+ */
+bundled: boolean, 
+/**
+ * Whether this is the tier the core is running.
+ */
+active: boolean, };

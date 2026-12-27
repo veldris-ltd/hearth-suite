@@ -19,6 +19,40 @@ interface Bundle {
   updated_at?: string;
 }
 
+/** The bundled model, as `apps/desktop/src-tauri/resources/models/models.lock` pins it. */
+const MOCK_MODEL = {
+  name: "Phi-3-mini-4k-instruct Q4",
+  file: "Phi-3-mini-4k-instruct-q4.gguf",
+  sha256: "8a83c7fb9049a9b2e92266fa7ad04933bb53aa1e85136b7b30f1b8000ff2edef",
+};
+
+interface MockEmberReply {
+  text: string;
+  model: string;
+  device_local: boolean;
+  filter?: {
+    match: "all" | "any";
+    conditions: Array<{ field: string; op: string; value?: string }>;
+  };
+}
+
+/** A canned reply shaped like the core's, per task and module. */
+function mockEmberReply(params: unknown): MockEmberReply {
+  const req = params as { task?: string; module?: string };
+  const base = { model: MOCK_MODEL.name, device_local: true };
+  if (req.task === "formula") {
+    return { ...base, text: "=SUM(B2:B10)" };
+  }
+  if (req.task === "query" && req.module === "records") {
+    return {
+      ...base,
+      text: 'City is "Leeds"',
+      filter: { match: "all", conditions: [{ field: "City", op: "is", value: "Leeds" }] },
+    };
+  }
+  return { ...base, text: "Here's a calmer opening that keeps your intent." };
+}
+
 const BUNDLES: Bundle[] = [
   {
     id: "b1",
@@ -98,6 +132,8 @@ export class MockTransport implements Transport {
   });
   /** Set by `release_recovery_phrase`, as the core does (ADR-HS-008). */
   private phraseReleased = false;
+  private emberJobs = 0;
+  private readonly emberPending = new Map<number, MockEmberReply>();
 
   constructor() {
     // Give the demo bundles real, listable documents so the Portfolio contents
@@ -166,38 +202,54 @@ export class MockTransport implements Transport {
           "abandon abandon abandon abandon abandon abandon abandon abandon " +
           "abandon abandon abandon abandon abandon abandon abandon art") as unknown as T;
       case "ember_tiers":
+        // The tiers the core reports: Phi-3 mini bundled and active (P13.2).
         return [
           {
-            id: "phi3-mini",
-            name: "Phi-3 mini",
-            gguf: "phi-3-mini.gguf",
+            id: "phi3_mini",
+            name: "Phi-3-mini (Q4)",
+            gguf: MOCK_MODEL.file,
             supports_thinking: false,
-            min_ram_mb: 2355,
+            min_ram_mb: 4000,
             mobile_default: true,
+            bundled: true,
+            active: true,
           },
           {
-            id: "phi4",
-            name: "Phi-4",
-            gguf: "phi-4.gguf",
-            supports_thinking: true,
-            min_ram_mb: 8602,
-            mobile_default: false,
-          },
-          {
-            id: "nemotron-nano",
+            id: "nemotron_nano",
             name: "Nemotron Nano",
             gguf: "nemotron-nano.gguf",
             supports_thinking: true,
-            min_ram_mb: 12288,
+            min_ram_mb: 16000,
             mobile_default: false,
+            bundled: false,
+            active: false,
           },
         ] as unknown as T;
-      case "run_ember":
+      case "ember_status":
         return {
-          text: "Here's a calmer opening that keeps your intent.",
-          model: "ember-local-7b",
-          device_local: true,
+          state: "ready",
+          model: MOCK_MODEL.name,
+          sha256: MOCK_MODEL.sha256,
         } as unknown as T;
+      case "run_ember":
+        return mockEmberReply(params) as unknown as T;
+      case "ember_start": {
+        const job = ++this.emberJobs;
+        this.emberPending.set(job, mockEmberReply(params));
+        return { job } as unknown as T;
+      }
+      case "ember_poll": {
+        const { job } = params as { job: number };
+        const reply = this.emberPending.get(job);
+        if (!reply) {
+          throw new Error(`unknown Ember job ${job}`);
+        }
+        this.emberPending.delete(job);
+        return { delta: reply.text, done: true, response: reply } as unknown as T;
+      }
+      case "ember_cancel":
+        this.emberPending.delete((params as { job: number }).job);
+        return null as unknown as T;
       case "create_table":
         return this.store.createTable(bundleId, String(p.name ?? "Records")) as unknown as T;
       case "add_field":

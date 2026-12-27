@@ -31,6 +31,8 @@ pub mod jni_bridge;
 #[path = "core.rs"]
 mod facade;
 
+mod ember_jobs;
+
 pub use cabi::{
     call_json, hearth_call, hearth_core_free, hearth_core_into_raw, hearth_core_open,
     hearth_string_free,

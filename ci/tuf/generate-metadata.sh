@@ -14,7 +14,8 @@
 # Env (when signing):
 #   HEARTH_RELEASE_ROLE_SEED  base64 of the 32-byte role seed (required to sign)
 #   HEARTH_ROOT_KEY_ID        key id to stamp (default: hearth-release)
-#   HEARTH_RELEASE_VERSION    monotonic metadata version (default: 1)
+#   HEARTH_RELEASE_VERSION    monotonic metadata version: `node scripts/version.mjs tuf`
+#                             (default: 1)
 #
 # Usage: generate-metadata.sh <artifact-dir>
 set -euo pipefail

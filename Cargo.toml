@@ -35,7 +35,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.0.0"
+version = "1.0.0"
 edition = "2021"
 rust-version = "1.82"
 license = "Apache-2.0"
@@ -70,6 +70,11 @@ doc_markdown = "allow"
 opt-level = 3
 
 [profile.dev.package.blake2]
+opt-level = 3
+
+# llama.cpp is C++ built by cmake from OPT_LEVEL: without this, test builds
+# run the model unoptimised and far too slowly to exercise (P13.2).
+[profile.dev.package.llama-cpp-sys-2]
 opt-level = 3
 
 [profile.release]

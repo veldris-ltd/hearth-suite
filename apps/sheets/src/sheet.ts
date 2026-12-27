@@ -1082,7 +1082,9 @@ export class Sheets {
   private renderEmber(): HTMLElement {
     if (!this.ember) {
       this.ember = new EmberPanel<EmberRequest>({
-        run: (req) => this.client.runEmber(req),
+        run: (req, onText) => this.client.runEmber({ ...req, module: "sheets" }, onText),
+        tier: this.client.activeTierName(),
+        status: this.client.emberStatus(),
         mono: true,
         intro: "Describe a calculation in plain words and I'll write the formula, on your device.",
         suggestions: [
@@ -1101,7 +1103,8 @@ export class Sheets {
           build: (text, effort) => buildFormulaRequest(text, this.active, effort),
         },
         resultActions: (result) => {
-          const formula = result.text.split("\n")[0] ?? "";
+          // The core has checked the reply: one catalogue formula line (P13.2).
+          const formula = result.text;
           return [
             el("span", { class: "hb-sheets__fx-explain" }, explainFormula(formula)),
             button("Use this formula", () => {

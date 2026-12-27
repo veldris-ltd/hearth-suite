@@ -9,3 +9,15 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 "Hearth Suite by Veldris Ltd." and the flame logo system are brand assets of
 Veldris Ltd. The Apache-2.0 licence does not grant trademark rights
 (see Section 6 of the License).
+Ember's bundled model and runtime (ADR-HS-009):
+
+- Phi-3-mini-4k-instruct (GGUF, Q4), Copyright (c) Microsoft Corporation,
+  licensed under the MIT License. Shipped in desktop builds as
+  models/Phi-3-mini-4k-instruct-q4.gguf, verified against models.lock.
+- llama.cpp, Copyright (c) 2023-2026 The ggml authors, licensed under the
+  MIT License. Statically linked into the desktop app.
+- llama-cpp-2 and llama-cpp-sys-2, licensed under the MIT License or the
+  Apache License, Version 2.0.
+
+The full licence texts ship beside the model, in models/LICENSE-Phi-3-mini.txt
+and models/LICENSE-llama.cpp.txt.

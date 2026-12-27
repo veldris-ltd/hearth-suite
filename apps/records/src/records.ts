@@ -1751,21 +1751,43 @@ export class Records {
     if (!this.ember) {
       const schema = (): string => this.fields.map((f) => `${f.name} (${f.datatype})`).join(", ");
       this.ember = new EmberPanel<EmberRequest>({
-        run: (req) => this.client.runEmber(req),
-        intro: "Ask about your records in plain language, answered on your device.",
+        run: (req, onText) => this.client.runEmber(req, onText),
+        tier: this.client.activeTierName(),
+        status: this.client.emberStatus(),
+        intro:
+          "Describe the records you want to see and I'll build a filter, on your device. Nothing is applied until you choose.",
         suggestions: [
           {
             label: "Summarise the table",
-            build: (effort) => buildQueryRequest("summarise these records", schema(), effort),
+            build: (effort) => ({
+              task: "summarize",
+              document: schema(),
+              request: "Summarise what this table holds.",
+              effort,
+              module: "records",
+            }),
           },
           {
-            label: "How many records?",
-            build: (effort) => buildQueryRequest("how many records are there?", schema(), effort),
+            label: "Records added this year",
+            build: (effort) => buildQueryRequest("records added this year", schema(), effort),
           },
         ],
         ask: {
-          placeholder: "Ask about your records…",
+          placeholder: "e.g. customers in Leeds added this year",
           build: (text, effort) => buildQueryRequest(text, schema(), effort),
+        },
+        resultActions: (result) => {
+          const filter = (result as { filter?: FilterSet }).filter;
+          if (!filter) {
+            return [];
+          }
+          return [
+            button("Apply filter", () => {
+              this.activeFilter = { ...filter, name: "Ember filter" };
+              this.current = 0;
+              this.rerender();
+            }),
+          ];
         },
         onError: (message) => this.options.onError?.(message),
       });

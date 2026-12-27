@@ -15,6 +15,13 @@
 android {
     flavorDimensions += "distribution"
 
+    // Version (P13.3): written by scripts/set-version.mjs from the workspace
+    // version; versionCode is its TUF version (scripts/version.mjs). Do not edit.
+    defaultConfig {
+        versionName "1.0.0" // hearth-version
+        versionCode 100009999 // hearth-version
+    }
+
     // Release signing from the runner's environment (the upload key is a CI
     // secret, never committed). Unset locally -> the release build is left
     // unsigned for inspection.

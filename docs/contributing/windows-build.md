@@ -134,7 +134,7 @@ Never import this certificate on a machine used for anything else.
 1. Install beta build N by hand (section 4, step 2).
 2. Publish build N+1 to the beta feed (section 7).
 3. Start Hearth Suite. The update panel offers N+1 and shows the three checks.
-4. Install it. After the restart, Help, About Hearth Suite shows version `0.1.<N+1>`.
+4. Install it. After the restart, Help, About Hearth Suite shows version `1.0.0-beta.<N+1>` (the workspace version and the run number, `scripts/version.mjs`).
 
 ## 7. Set up the beta channel (maintainers)
 

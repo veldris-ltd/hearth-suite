@@ -1,0 +1,35 @@
+# Zero-egress ban list for the Ember bridge (P13.2, AC-AI-9, ADR-HS-009).
+# Checked with the `llama` feature on, in ci/jobs/audit.sh:
+#   cargo deny --manifest-path crates/ember-bridge/Cargo.toml --features llama \
+#     --config crates/ember-bridge/deny.toml check bans
+# No HTTP client, socket runtime or TLS stack may enter Ember's dependency
+# graph: the model runs on the device and nothing it reads may leave it.
+
+[graph]
+features = ["llama"]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    { crate = "reqwest", reason = "HTTP client: Ember has no network path" },
+    { crate = "hyper", reason = "HTTP stack: Ember has no network path" },
+    { crate = "h2", reason = "HTTP/2: Ember has no network path" },
+    { crate = "ureq", reason = "HTTP client: Ember has no network path" },
+    { crate = "curl", reason = "HTTP client: Ember has no network path" },
+    { crate = "curl-sys", reason = "libcurl: Ember has no network path" },
+    { crate = "isahc", reason = "HTTP client: Ember has no network path" },
+    { crate = "surf", reason = "HTTP client: Ember has no network path" },
+    { crate = "attohttpc", reason = "HTTP client: Ember has no network path" },
+    { crate = "tonic", reason = "gRPC: Ember has no network path" },
+    { crate = "tungstenite", reason = "WebSocket: Ember has no network path" },
+    { crate = "quinn", reason = "QUIC: Ember has no network path" },
+    { crate = "rustls", reason = "TLS: Ember has no network path" },
+    { crate = "native-tls", reason = "TLS: Ember has no network path" },
+    { crate = "openssl", reason = "TLS: Ember has no network path" },
+    { crate = "tokio", reason = "async runtime with sockets: Ember streams over a channel" },
+    { crate = "mio", reason = "socket I/O: Ember has no network path" },
+    { crate = "socket2", reason = "sockets: Ember has no network path" },
+    { crate = "hf-hub", reason = "model downloader: the model is bundled and verified" },
+]

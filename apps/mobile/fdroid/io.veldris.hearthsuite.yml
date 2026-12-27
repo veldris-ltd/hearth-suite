@@ -17,9 +17,9 @@ RepoType: git
 Repo: https://github.com/veldris-ltd/hearth-suite.git
 
 Builds:
-  - versionName: "0.0.0"
-    versionCode: 1
-    commit: v0.0.0
+  - versionName: "1.0.0"
+    versionCode: 100009999
+    commit: v1.0.0
     sudo:
       - apt-get update
       - apt-get install -y rustup nodejs npm
@@ -36,5 +36,5 @@ Builds:
 
 AutoUpdateMode: Version v%v
 UpdateCheckMode: Tags
-CurrentVersion: "0.0.0"
-CurrentVersionCode: 1
+CurrentVersion: "1.0.0"
+CurrentVersionCode: 100009999

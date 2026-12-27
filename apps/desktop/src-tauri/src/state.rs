@@ -10,7 +10,7 @@ use hearth_ffi::HearthCore;
 use hearth_key_manager::{MasterSeed, RecoveryPhrase};
 use zeroize::Zeroizing;
 
-use crate::backend::UnconfiguredBackend;
+use crate::ember::EmberSetup;
 use crate::keystore::{self, Origin, SeedCustody};
 
 /// The managed Tauri state.
@@ -29,6 +29,9 @@ pub struct AppState {
     /// The OS secret store holding the key that wraps the identity seed
     /// (P13.1, ADR-HS-008).
     custody: Box<dyn SeedCustody>,
+    /// Ember's backend and status (P13.2). Starts as "loading"; the background
+    /// model load replaces it, and a restore re-applies it to the new core.
+    ember: Mutex<EmberSetup>,
 }
 
 impl AppState {
@@ -80,12 +83,16 @@ impl AppState {
             });
         }
         let store_path = dir.join("hearth.store");
-        let core = HearthCore::open(
+        let mut core = HearthCore::open(
             &store_path,
             opened.seed.expose(),
-            Box::new(UnconfiguredBackend),
+            EmberSetup::loading().boxed_backend(),
         )
         .map_err(|e| e.to_string())?;
+        // Report "loading" until the background model check finishes, not the
+        // core's own "not installed" default.
+        let ember = EmberSetup::loading();
+        core.set_ember_backend(ember.boxed_backend(), ember.status.clone());
         drop(opened);
         Ok((
             Self {
@@ -94,6 +101,7 @@ impl AppState {
                 log,
                 data_dir: dir,
                 custody,
+                ember: Mutex::new(ember),
             },
             None,
         ))
@@ -112,18 +120,21 @@ impl AppState {
         let _ = fs::remove_dir_all(&scratch);
         fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
         let throwaway = MasterSeed::generate().map_err(|e| e.to_string())?;
-        let core = HearthCore::open(
+        let mut core = HearthCore::open(
             &scratch.join("hearth.store"),
             throwaway.expose(),
-            Box::new(UnconfiguredBackend),
+            EmberSetup::loading().boxed_backend(),
         )
         .map_err(|e| e.to_string())?;
+        let ember = EmberSetup::loading();
+        core.set_ember_backend(ember.boxed_backend(), ember.status.clone());
         Ok(Self {
             core: Mutex::new(core),
             reminder_generation: AtomicU64::new(0),
             log,
             data_dir: dir,
             custody,
+            ember: Mutex::new(ember),
         })
     }
 
@@ -150,8 +161,12 @@ impl AppState {
         let seed = RecoveryPhrase::parse(phrase)
             .and_then(|p| p.to_seed())
             .map_err(|e| e.to_string())?;
-        let restored = HearthCore::open(&store_path, seed.expose(), Box::new(UnconfiguredBackend))
-            .map_err(|e| e.to_string())?;
+        let restored = HearthCore::open(
+            &store_path,
+            seed.expose(),
+            EmberSetup::loading().boxed_backend(),
+        )
+        .map_err(|e| e.to_string())?;
         keystore::store_restored(dir, self.custody.as_ref(), &seed)
             .map_err(|e| e.user_message())?;
         drop(seed);
@@ -159,6 +174,10 @@ impl AppState {
             .core
             .lock()
             .map_err(|_| "core lock poisoned".to_owned())?;
+        let mut restored = restored;
+        if let Ok(ember) = self.ember.lock() {
+            restored.set_ember_backend(ember.boxed_backend(), ember.status.clone());
+        }
         let previous = std::mem::replace(&mut *core, restored);
         drop(previous);
         drop(core);
@@ -166,6 +185,17 @@ impl AppState {
         // store is no longer open: remove it.
         let _ = fs::remove_dir_all(locked_session_dir(dir));
         Ok(())
+    }
+
+    /// Hand Ember's backend and status to the core, and keep them for a later
+    /// restore (P13.2).
+    pub fn apply_ember(&self, setup: EmberSetup) {
+        if let Ok(mut core) = self.core.lock() {
+            core.set_ember_backend(setup.boxed_backend(), setup.status.clone());
+        }
+        if let Ok(mut slot) = self.ember.lock() {
+            *slot = setup;
+        }
     }
 
     /// Re-derive the recovery phrase from the sealed seed for Settings >

@@ -15,6 +15,14 @@ export interface EmberRunResult {
   text: string;
   model: string;
   device_local: boolean;
+  /** Set when the reply broke the output contract: shown instead of `text`. */
+  rejected?: string;
+}
+
+/** Whether the on-device model can run (the core's `ember_status`). */
+export interface EmberPanelStatus {
+  state: string;
+  message?: string;
 }
 
 /** A one-tap suggestion chip; `build` makes the request for the current effort. */
@@ -24,8 +32,18 @@ export interface EmberSuggestion<Req> {
 }
 
 export interface EmberPanelOptions<Req> {
-  /** Run a request against the on-device model (e.g. `client.runEmber`). */
-  run: (req: Req) => Promise<EmberRunResult>;
+  /**
+   * Run a request against the on-device model (e.g. `client.runEmber`). Call
+   * `onText` with the text so far to stream the reply into the bubble.
+   */
+  run: (req: Req, onText?: (textSoFar: string) => void) => Promise<EmberRunResult>;
+  /**
+   * The model tier the core is running (`ember_tiers`, the `active` entry).
+   * The note under the effort control shows it (AC-AI-12).
+   */
+  tier?: Promise<string | undefined>;
+  /** The core's model status; when not ready, its message is shown first. */
+  status?: Promise<EmberPanelStatus>;
   /** The free-form ask row. */
   ask?: { placeholder: string; build: (text: string, effort: Effort) => Req };
   /** One-tap suggestion chips (module-specific). */
@@ -40,8 +58,6 @@ export interface EmberPanelOptions<Req> {
   onError?: (message: string) => void;
 }
 
-/** Effort → on-device model tier, shown as the model-tier note under the control. */
-const EFFORT_MODEL: Record<Effort, string> = { fast: "Phi", balanced: "Phi", thorough: "Nemotron" };
 const EFFORT_LABEL: Record<Effort, string> = {
   fast: "Fast",
   balanced: "Balanced",
@@ -62,6 +78,7 @@ export class EmberPanel<Req> {
   private readonly msgs: HTMLElement;
   private readonly tierNote: HTMLElement;
   private effortValue: Effort = resolveEffort();
+  private tierName = "On-device";
   private busy = false;
 
   constructor(private readonly options: EmberPanelOptions<Req>) {
@@ -97,6 +114,24 @@ export class EmberPanel<Req> {
     }
 
     this.root.append(head, this.msgs, foot);
+
+    void options.tier?.then(
+      (name) => {
+        if (name) {
+          this.tierName = name;
+          this.tierNote.textContent = this.tierText();
+        }
+      },
+      () => undefined,
+    );
+    void options.status?.then(
+      (status) => {
+        if (status.state !== "ready" && status.message) {
+          this.addBubble(status.message, "ember").classList.add("hb-ember__msg--status");
+        }
+      },
+      () => undefined,
+    );
   }
 
   /** The panel root element to mount into a module. */
@@ -110,7 +145,7 @@ export class EmberPanel<Req> {
   }
 
   private tierText(): string {
-    return `${EFFORT_MODEL[this.effortValue]} · ${this.effortValue}`;
+    return `${this.tierName} · ${this.effortValue}`;
   }
 
   private renderEffort(): HTMLElement {
@@ -210,10 +245,21 @@ export class EmberPanel<Req> {
     this.msgs.scrollTop = this.msgs.scrollHeight;
 
     try {
-      const result = await this.options.run(request);
+      let streamed: HTMLElement | undefined;
+      const result = await this.options.run(request, (textSoFar) => {
+        // Replace the typing cursor with the reply as it streams in.
+        if (!streamed) {
+          pending.remove();
+          streamed = this.addBubble("", "ember");
+        }
+        const bubble = streamed.firstElementChild as HTMLElement;
+        bubble.textContent = textSoFar.trimStart();
+        this.msgs.scrollTop = this.msgs.scrollHeight;
+      });
       pending.remove();
-      const msg = this.addBubble(result.text, "ember");
-      const actions = this.options.resultActions?.(result) ?? [];
+      streamed?.remove();
+      const msg = this.addBubble(result.rejected ?? result.text, "ember");
+      const actions = result.rejected ? [] : (this.options.resultActions?.(result) ?? []);
       if (actions.length > 0) {
         const wrap = elem("div", "hb-ember__actions");
         wrap.append(...actions);
@@ -223,7 +269,7 @@ export class EmberPanel<Req> {
         elem(
           "div",
           "hb-ember__tier",
-          `${result.device_local ? "On-device" : "Remote"} · ${result.model}`,
+          `${result.device_local ? "Generated on this device" : "Remote"} · ${result.model}`,
         ),
       );
     } catch (error) {

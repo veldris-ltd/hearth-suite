@@ -52,17 +52,42 @@ export interface DocumentContent {
   content_base64: string;
 }
 
+/** The app an Ember request comes from (the prompt's APP line). */
+export type EmberModule = "writer" | "sheets" | "records" | "calendar";
+
 export interface EmberRequest {
   task: Task;
   document: string;
   request: string;
   effort: Effort;
+  /** The current selection (SELECTION in the prompt). */
+  selection?: string;
+  /** Locally retrieved passages (CONTEXT in the prompt). */
+  context?: string[];
+  /** The calling app; Writer when absent. Records queries become filters. */
+  module?: EmberModule;
+}
+
+/** One condition of a Records filter, as `applyFilterSet` takes it. */
+export interface FilterConditionDto {
+  field: string;
+  op: string;
+  value?: string;
+}
+
+export interface FilterSetDto {
+  match: "all" | "any";
+  conditions: FilterConditionDto[];
 }
 
 export interface EmberResponse {
   text: string;
   model: string;
   device_local: boolean;
+  /** Set when a Formula or Records Query reply broke the output contract. */
+  rejected?: string;
+  /** For a valid Records Query reply, the parsed filter. */
+  filter?: FilterSetDto;
 }
 
 export interface EmberTier {
@@ -72,7 +97,30 @@ export interface EmberTier {
   supports_thinking: boolean;
   min_ram_mb: number;
   mobile_default: boolean;
+  /** Whether the desktop installer bundles this tier's model. */
+  bundled: boolean;
+  /** Whether this is the tier the core is running (the panel's label, AC-AI-12). */
+  active: boolean;
 }
+
+/** Whether Ember's on-device model is usable, and why not (P13.2). */
+export interface EmberStatus {
+  state: "loading" | "ready" | "not_installed" | "damaged" | "insufficient_memory";
+  message?: string;
+  model?: string;
+  /** The model file's verified SHA-256, when ready. */
+  sha256?: string;
+}
+
+interface EmberPoll {
+  delta: string;
+  done: boolean;
+  response?: EmberResponse;
+  error?: string;
+}
+
+/** How often a streaming generation is polled. */
+const EMBER_POLL_MS = 60;
 
 export interface GrantDto {
   recipient_id_base64: string;
@@ -223,8 +271,44 @@ export class HearthClient {
   }
 
   // ---- Ember ----------------------------------------------------------------
-  runEmber(req: EmberRequest): Promise<EmberResponse> {
-    return this.transport.call("run_ember", req);
+  /**
+   * Run an Ember request on the device. With `onText`, the reply streams: the
+   * callback receives the text so far as tokens arrive (P13.2), and the
+   * promise resolves with the checked response.
+   */
+  async runEmber(req: EmberRequest, onText?: (textSoFar: string) => void): Promise<EmberResponse> {
+    if (!onText) {
+      return this.transport.call("run_ember", req);
+    }
+    const { job } = await this.transport.call<{ job: number }>("ember_start", req);
+    let text = "";
+    for (;;) {
+      const poll = await this.transport.call<EmberPoll>("ember_poll", { job });
+      if (poll.delta) {
+        text += poll.delta;
+        onText(text);
+      }
+      if (poll.done) {
+        if (poll.error) {
+          throw new Error(poll.error);
+        }
+        return poll.response ?? { text, model: "", device_local: true };
+      }
+      await new Promise((resolve) => setTimeout(resolve, EMBER_POLL_MS));
+    }
+  }
+  /** Stop a streaming generation started by {@link runEmber}. */
+  cancelEmber(job: number): Promise<null> {
+    return this.transport.call("ember_cancel", { job });
+  }
+  /** The name of the tier the core is running, for the Ember panel's label (AC-AI-12). */
+  async activeTierName(): Promise<string | undefined> {
+    const tiers = await this.emberTiers();
+    return tiers.find((t) => t.active)?.name;
+  }
+  /** Whether Ember's on-device model is ready, loading, or unavailable and why. */
+  emberStatus(): Promise<EmberStatus> {
+    return this.transport.call("ember_status", {});
   }
   emberTiers(): Promise<EmberTier[]> {
     return this.transport.call("ember_tiers", {});

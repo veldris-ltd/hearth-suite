@@ -9,6 +9,7 @@
 mod backend;
 mod commands;
 mod diagnostics;
+mod ember;
 mod keystore;
 mod state;
 mod updater;
@@ -59,6 +60,32 @@ pub fn run() {
                 version: app.package_info().version.to_string(),
             });
             app.manage(state);
+            // Verify and load Ember's model off the UI thread (P13.2).
+            let handle = app.handle().clone();
+            let candidates = {
+                let state = handle.state::<AppState>();
+                let mut dirs = Vec::new();
+                if let Ok(resources) = handle.path().resource_dir() {
+                    dirs.push(resources.join("models"));
+                }
+                dirs.push(state.data_dir.join("models"));
+                dirs
+            };
+            std::thread::Builder::new()
+                .name("ember-load".into())
+                .spawn(move || {
+                    let hardware = hearth_ember_bridge::HardwareProfile::detect();
+                    let setup = ember::load(&candidates, &hardware);
+                    let state = handle.state::<AppState>();
+                    state.record(&Event::EmberModel {
+                        outcome: if setup.status.state == "ready" {
+                            hearth_diagnostics::log::Outcome::Ok
+                        } else {
+                            hearth_diagnostics::log::Outcome::Failed
+                        },
+                    });
+                    state.apply_ember(setup);
+                })?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

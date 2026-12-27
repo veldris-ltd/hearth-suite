@@ -74,6 +74,18 @@ KOTLIN
       ' "$root/apps/mobile/ios/App/App.xcodeproj" || \
         echo "::warning::could not set SWIFT_OBJC_BRIDGING_HEADER automatically; set App/Hearth-Bridging-Header.h on the App target"
     fi
+    # Version (P13.3): the marketing version is the workspace version (propagated
+    # into apps/mobile/package.json by scripts/set-version.mjs); the build number
+    # is this build's TUF version, which rises with every beta (scripts/version.mjs).
+    if [ -f "$pbxproj" ]; then
+      marketing="$(node -p "require('$root/apps/mobile/package.json').version")"
+      build_number="$(node "$root/scripts/version.mjs" tuf)"
+      sed -i.bak -E \
+        -e "s/MARKETING_VERSION = [^;]+;/MARKETING_VERSION = ${marketing};/g" \
+        -e "s/CURRENT_PROJECT_VERSION = [^;]+;/CURRENT_PROJECT_VERSION = ${build_number};/g" \
+        "$pbxproj"
+      rm -f "$pbxproj.bak"
+    fi
     ;;
 
   *)

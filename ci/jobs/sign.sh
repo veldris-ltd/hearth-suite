@@ -17,7 +17,9 @@ for f in "${files[@]}"; do
   case "$f" in *.sha256|*.sig|*.pem|*.json) continue ;; esac
   cosign sign-blob --yes --output-signature "$f.cosign.sig" --output-certificate "$f.cosign.pem" "$f"
 done
-HEARTH_RELEASE_VERSION="${HEARTH_RELEASE_VERSION:-${GITHUB_RUN_NUMBER:-${CI_PIPELINE_IID:-1}}}" \
+# The TUF metadata version is this build's app version as an integer (P13.3,
+# scripts/version.mjs), the same number package.sh baked in as the rollback floor.
+HEARTH_RELEASE_VERSION="${HEARTH_RELEASE_VERSION:-$(node scripts/version.mjs tuf)}" \
   ./ci/tuf/generate-metadata.sh "$dir"
 rc=0
 for f in "${files[@]}"; do

@@ -170,6 +170,8 @@ export interface EmberQuery {
   document: string;
   request: string;
   effort: "fast" | "balanced" | "thorough";
+  /** Set by buildQueryRequest: the core returns a parsed filter (P13.2). */
+  module?: "records";
 }
 export function buildQueryRequest(
   naturalLanguage: string,

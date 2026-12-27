@@ -1,6 +1,6 @@
 {
   "name": "hearth",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Hearth Suite, an open-source, offline-first, privacy-first productivity suite.",
   "license": "Apache-2.0",

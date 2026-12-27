@@ -8,6 +8,8 @@ ci_group "rustfmt";  cargo fmt --all --check; ci_endgroup
 ci_group "clippy";   cargo clippy --workspace --all-targets --all-features --locked -- -D warnings; ci_endgroup
 ci_group "eslint";   pnpm run lint; ci_endgroup
 ci_group "prettier"; pnpm run format:check; ci_endgroup
+# AC-REL-4, AC-LAUNCH-6: one version everywhere, and a changelog entry for this build.
+ci_group "version";  node scripts/set-version.mjs --check; node scripts/release-notes.mjs --check; ci_endgroup
 # Tracked scripts with a shebang must carry the executable bit, or the jobs
 # that call them fail with "Permission denied" (`#![` is a Rust attribute).
 ci_group "executable bits"

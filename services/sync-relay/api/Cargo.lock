@@ -700,7 +700,7 @@ dependencies = [
 
 [[package]]
 name = "hearth-observability"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -709,7 +709,7 @@ dependencies = [
 
 [[package]]
 name = "hearth-relay-core"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "hmac 0.13.0",
  "serde",

@@ -10,6 +10,11 @@ for tool in cargo-audit cargo-deny; do
 done
 ci_group "cargo audit"; cargo audit --deny warnings; ci_endgroup
 ci_group "cargo deny";  cargo deny check; ci_endgroup
+# AC-AI-9: no network crate in Ember's graph with the llama backend on.
+ci_group "cargo deny (Ember zero egress)"
+cargo deny --manifest-path crates/ember-bridge/Cargo.toml --features llama \
+  --config crates/ember-bridge/deny.toml check bans
+ci_endgroup
 ci_group "pnpm audit";  pnpm audit --audit-level=high; ci_endgroup
 if command -v osv-scanner >/dev/null 2>&1; then
   ci_group "osv-scanner"; osv-scanner scan --recursive --skip-git ./ ; ci_endgroup

@@ -4,7 +4,7 @@
 # `cargo test --workspace` / `cargo deny`. It depends on the core crates by path.
 [package]
 name = "hearth-desktop"
-version = "0.0.0"
+version = "1.0.0"
 edition = "2021"
 rust-version = "1.82"
 description = "Hearth Suite desktop client, Tauri shell embedding the Rust core."
@@ -54,7 +54,7 @@ hearth-ffi = { path = "../../../crates/ffi" }
 hearth-seal = { path = "../../../crates/seal" }
 hearth-key-manager = { path = "../../../crates/key-manager" }
 hearth-release = { path = "../../../crates/release" }
-hearth-ember-bridge = { path = "../../../crates/ember-bridge" }
+hearth-ember-bridge = { path = "../../../crates/ember-bridge", features = ["llama"] }
 hearth-diagnostics = { path = "../../../crates/diagnostics" }
 # Identity seed custody (P13.1, ADR-HS-008): the trait and file lifecycle.
 hearth-custody = { path = "../../../crates/custody" }
@@ -79,3 +79,18 @@ custom-protocol = ["tauri/custom-protocol"]
 
 [dev-dependencies]
 tempfile = "3.27.0"
+
+# Debug builds of the app still run Ember and unlock the identity at usable
+# speed: llama.cpp (C++, built by cmake from OPT_LEVEL), the Argon2id KDF and
+# the SHA-256 check of the model file.
+[profile.dev.package.llama-cpp-sys-2]
+opt-level = 3
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3

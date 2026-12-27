@@ -30,11 +30,22 @@
 //! assert!(text.contains("locally"));
 //! ```
 //!
-//! Implemented for P1.7 (`AC-AI-1..6`).
+//! - **The bundled model** ([`model`]): `models.lock` pins the GGUF's SHA-256,
+//!   checked before every load (`AC-AI-7`), and the `llama` feature's
+//!   [`LlamaBackend`](llama::LlamaBackend) runs it with llama.cpp (`AC-AI-8`).
+//! - **The output contract** ([`contract`]): Formula and Query replies are
+//!   parsed and rejected unless valid.
+//!
+//! Implemented for P1.7 (`AC-AI-1..6`); the bundled model for P13.2
+//! (`AC-AI-7..12`, ADR-HS-009).
 
 pub mod backend;
+pub mod contract;
 pub mod error;
 pub mod hardware;
+#[cfg(feature = "llama")]
+pub mod llama;
+pub mod model;
 pub mod prompt;
 pub mod rag;
 pub mod testing;
@@ -44,6 +55,11 @@ mod ember;
 pub use backend::{Generation, InferenceBackend, TokenStream};
 pub use ember::Ember;
 pub use error::{Error, Result};
-pub use hardware::{select_tier, HardwareProfile, ModelTier};
-pub use prompt::{Context, Effort, Prompt, Task};
+pub use hardware::{
+    memory_shortfall, select_tier, HardwareProfile, ModelTier, MIN_AVAILABLE_RAM_MB,
+};
+#[cfg(feature = "llama")]
+pub use llama::{LlamaBackend, LlamaOptions};
+pub use model::{verify, ModelError, ModelLock, VerifiedModel};
+pub use prompt::{assemble, Context, Effort, Module, Prompt, Task};
 pub use rag::{Chunk, Corpus};

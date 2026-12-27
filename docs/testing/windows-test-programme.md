@@ -128,11 +128,25 @@ Check this list before reporting. The programme status tracks each one.
   after a warning. Hearth Suite does not keep them in memory between those times.
 - **If Windows Credential Manager loses the Hearth Suite entry** (for example after a profile reset),
   Hearth Suite cannot unlock your identity and says so. Restore it with your 24 recovery words.
-- **On-device AI is not set up.** About shows "No local model installed". The model tier line shows
-  which model your hardware would get; on machines with plenty of memory it may name Nemotron Nano,
-  which will not ship in 1.0.
+- **Ember's model comes as a separate download on Windows.** The model file (about 2.4 GB) is too
+  large for the installer. Download the `hearth-suite-ember-model-…` artefact from the same build,
+  then copy `Phi-3-mini-4k-instruct-q4.gguf`, `models.lock` and the two `LICENSE-` files into
+  `%APPDATA%\Hearth\models` and restart Hearth Suite. Without them, Ember says the model is not
+  installed. Ember needs at least 6 GB of free memory and says so if there is less.
+- **Ember can take 20 seconds or more to start answering** about a long document on a 4-core
+  machine. Please note how long it took when you report this.
 - **Test builds that are not beta builds log a failed update check** on every start, because they
   have no update channel. This is expected.
+
+## 6a. Check Ember offline (AC-AI-8, EV-7)
+
+1. Install the model as in Known issues, then restart Hearth Suite.
+2. Turn off Wi-Fi and unplug the network cable (or disable the adapter in Settings > Network &
+   internet).
+3. Open Writer, paste a page of text, open Ember and choose **Summarise**.
+4. Time from pressing the button to the first words appearing, and to the end of the reply. Note
+   both, with the PC's processor and memory, in the test report.
+5. The reply's footer reads "Generated on this device · Phi-3-mini-4k-instruct Q4".
 
 ## 7. Leave the programme
 

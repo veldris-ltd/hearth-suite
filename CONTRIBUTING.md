@@ -79,6 +79,8 @@ appears here in the next export. Pull requests are therefore closed rather than 
 
 - Write clear, imperative commit subjects (e.g. "Add Bundle manifest schema").
 - Describe the _why_ in the body when it isn't obvious.
+- Add a line for any change people will notice to `## [Unreleased]` in `CHANGELOG.md`. Version
+  numbers come from one place; see `docs/contributing/versioning.md`.
 - PRs should pass the full CI pipeline: lint+fmt → tests → E2E smoke → SBOM + audit →
   build → sign.
 

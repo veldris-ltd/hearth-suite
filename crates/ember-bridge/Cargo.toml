@@ -11,8 +11,26 @@ publish = false
 
 [dependencies]
 futures = "0.3.32"
+# llama.cpp, built from the vendored sources and linked statically. No default
+# features: OpenMP and the Android C++ runtime are not wanted (ADR-HS-009).
+llama-cpp-2 = { version = "0.1.161", default-features = false, optional = true }
+sha2 = "0.11.1"
 sysinfo = "0.36.1"
 thiserror = "2.0.18"
+
+[features]
+# The production backend (LlamaBackend). Off by default so the core builds
+# without a C++ toolchain; the desktop app enables it.
+llama = ["dep:llama-cpp-2"]
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[[example]]
+# Starter evals EV-1 to EV-8 against the real bundled model (P13.2, AC-AI-11).
+name = "evals"
+path = "evals/run.rs"
+required-features = ["llama"]
 
 [lints]
 workspace = true

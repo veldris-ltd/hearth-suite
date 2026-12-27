@@ -36,9 +36,14 @@ test("ac_win_1: just desktop and CI share ci/desktop/package.sh", () => {
 test("ac_win_1: package.sh stamps the build commit, separate from the TUF floor", () => {
   const script = read("ci/desktop/package.sh");
   assert.match(script, /export HEARTH_BUILD_COMMIT/);
-  // HEARTH_BUILD_VERSION is the integer rollback floor (updater.rs); the
-  // package script must not overwrite it with a display string.
-  assert.doesNotMatch(script, /HEARTH_BUILD_VERSION=/);
+  // HEARTH_BUILD_VERSION is the integer rollback floor (updater.rs). Since P13.3
+  // it is derived from the app version as an integer (scripts/version.mjs tuf),
+  // never set to a display string.
+  const assignments = script.match(/^\s*HEARTH_BUILD_VERSION=.*$/gm) ?? [];
+  assert.deepEqual(
+    assignments.map((line) => line.trim()),
+    ['HEARTH_BUILD_VERSION="$(node scripts/version.mjs tuf "$HEARTH_APP_VERSION")"'],
+  );
 });
 
 const dist = process.env.HEARTH_DIST_DIR;

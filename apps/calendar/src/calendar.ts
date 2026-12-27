@@ -442,7 +442,9 @@ export class Calendar {
         effort,
       });
       this.ember = new EmberPanel<EmberRequest>({
-        run: (req) => this.runEmberOrSchedule(req),
+        run: (req, onText) => this.runEmberOrSchedule(req, onText),
+        tier: this.client.activeTierName(),
+        status: this.client.emberStatus(),
         intro: "Ask about your schedule, or say what to add. Answered on your device.",
         suggestions: [
           {
@@ -473,6 +475,7 @@ export class Calendar {
    *  fall through to the on-device model for free-form schedule questions. */
   private async runEmberOrSchedule(
     req: EmberRequest,
+    onText?: (textSoFar: string) => void,
   ): Promise<{ text: string; model: string; device_local: boolean }> {
     const now = this.options.now?.() ?? new Date().toISOString();
     const proposal = parseSchedulingPhrase(req.request, now);
@@ -485,7 +488,7 @@ export class Calendar {
       };
     }
     this.pendingProposal = null;
-    return this.client.runEmber(req);
+    return this.client.runEmber({ ...req, module: "calendar" }, onText);
   }
 
   /** Confirm/dismiss buttons under a proposed event (never auto-creates). */

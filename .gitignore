@@ -57,3 +57,6 @@ __pycache__/
 
 # Desktop journey screenshots and logs (apps/e2e/windows).
 apps/e2e/windows/out/
+
+# Ember model download cache (ci/desktop/fetch-model.sh)
+/.cache/

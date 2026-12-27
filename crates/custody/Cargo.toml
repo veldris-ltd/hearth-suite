@@ -1,6 +1,6 @@
 [package]
 name = "hearth-custody"
-version = "0.0.0"
+version.workspace = true
 edition = "2021"
 license = "Apache-2.0"
 description = "Identity seed custody for Hearth Suite: the seed is wrapped at rest under a key held by the OS secret store (ADR-HS-008)."
@@ -8,13 +8,13 @@ publish = false
 
 [dependencies]
 getrandom = "0.3.4"
-hearth-key-manager = { version = "0.0.0", path = "../key-manager" }
+hearth-key-manager = { version = "1.0.0", path = "../key-manager" }
 thiserror = "2.0.18"
 zeroize = "1.8.1"
 
 [dev-dependencies]
 base64 = "0.22.1"
-hearth-seal = { version = "0.0.0", path = "../seal" }
+hearth-seal = { version = "1.0.0", path = "../seal" }
 hex = "0.4.3"
 tempfile = "3.27.0"
 

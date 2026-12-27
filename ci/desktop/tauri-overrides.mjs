@@ -4,7 +4,9 @@
 // result to a file and passes it to `tauri build --config`. The committed
 // tauri.conf.json stays the stable-channel baseline; nothing here weakens it.
 //
-//   HEARTH_APP_VERSION       installer/app version for this build (e.g. 0.1.42)
+//   HEARTH_APP_VERSION       app version for this build: X.Y.Z or X.Y.Z-beta.N
+//                            (scripts/version.mjs; package.sh sets it). A beta also
+//                            sets the numeric MSI version X.Y.Z.N that WiX needs.
 //   TAURI_SIGNING_PRIVATE_KEY  absent -> no updater artefacts (unsigned build)
 //   HEARTH_UPDATER_PUBKEY    Tauri updater (minisign) public key for this channel
 //   HEARTH_UPDATE_URL        update feed base URL; with HEARTH_UPDATE_CHANNEL it
@@ -17,8 +19,7 @@
 
 import { pathToFileURL } from "node:url";
 
-/** Windows MSI versions must be major.minor.patch with numeric parts (WiX). */
-const MSI_VERSION = /^(\d{1,3})\.(\d{1,3})\.(\d{1,5})$/;
+import { msiVersion, parseVersion } from "../../scripts/version.mjs";
 
 /**
  * Build the override object for an environment.
@@ -32,13 +33,17 @@ export function tauriOverrides(env) {
 
   const version = value("HEARTH_APP_VERSION");
   if (version) {
-    const match = MSI_VERSION.exec(version);
-    if (!match || Number(match[1]) > 255 || Number(match[2]) > 255 || Number(match[3]) > 65535) {
-      throw new Error(
-        `HEARTH_APP_VERSION "${version}" is not a valid MSI version (major.minor.patch, at most 255.255.65535)`,
-      );
+    let parsed;
+    try {
+      parsed = parseVersion(version);
+    } catch (error) {
+      throw new Error(`HEARTH_APP_VERSION: ${error.message}`);
     }
     overrides.version = version;
+    if (parsed.beta !== null) {
+      // WiX rejects "-beta.N"; NSIS reads the semver itself (Tauri bundler 2.10).
+      bundle.windows = { wix: { version: msiVersion(version) } };
+    }
   }
 
   if (!value("TAURI_SIGNING_PRIVATE_KEY")) {
@@ -56,6 +61,7 @@ export function tauriOverrides(env) {
       throw new Error("HEARTH_WIN_SIGN_SCRIPT is required when HEARTH_WIN_SIGN_MODE is set");
     }
     bundle.windows = {
+      ...bundle.windows,
       signCommand: {
         cmd: "powershell.exe",
         args: ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "%1"],

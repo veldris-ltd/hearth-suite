@@ -7,6 +7,9 @@ use sysinfo::System;
 pub struct HardwareProfile {
     /// Total system RAM, in megabytes.
     pub ram_mb: u64,
+    /// RAM the OS reports as available now, in megabytes. Ember needs
+    /// [`MIN_AVAILABLE_RAM_MB`] of it to load the bundled model (`AC-AI-12`).
+    pub available_ram_mb: u64,
     /// Dedicated GPU VRAM, in megabytes (0 if unknown/none).
     pub vram_mb: u64,
     /// Whether a neural processing unit is present.
@@ -22,8 +25,10 @@ impl HardwareProfile {
         let mut sys = System::new();
         sys.refresh_memory();
         let ram_mb = sys.total_memory() / (1024 * 1024);
+        let available_ram_mb = sys.available_memory() / (1024 * 1024);
         Self {
             ram_mb,
+            available_ram_mb,
             vram_mb: 0,
             has_npu: false,
         }
@@ -48,10 +53,18 @@ impl ModelTier {
         }
     }
 
+    /// Whether this tier's model ships with the desktop installer.
+    ///
+    /// Only Phi-3 mini is bundled (ADR-HS-009). Nemotron Nano's NVIDIA Open
+    /// Model License is not OSI-approved, so it has no install path in v1.0.
+    pub fn is_bundled(self) -> bool {
+        matches!(self, Self::Phi3Mini)
+    }
+
     /// A hint for the GGUF weights file to load.
     pub fn gguf_hint(self) -> &'static str {
         match self {
-            Self::Phi3Mini => "phi-3-mini-4k-instruct-q4.gguf",
+            Self::Phi3Mini => "Phi-3-mini-4k-instruct-q4.gguf",
             Self::NemotronNano => "nemotron-nano.gguf",
         }
     }
@@ -95,19 +108,38 @@ impl ModelTier {
     }
 }
 
-/// RAM threshold (MB) at or above which the capable tier is selected.
+/// RAM (MB) the Nemotron Nano tier needs, for mobile offerability (`AC-MOB-2`).
 const CAPABLE_RAM_MB: u64 = 16_000;
-/// VRAM threshold (MB) at or above which the capable tier is selected.
-const CAPABLE_VRAM_MB: u64 = 6_000;
+
+/// Available RAM (MB) below which Ember does not load the bundled model.
+///
+/// Phi-3 mini Q4 maps about 2.4 GB of weights and needs working memory for a
+/// 4k context; 6 GB free leaves the rest of the suite room to run (`AC-AI-12`).
+pub const MIN_AVAILABLE_RAM_MB: u64 = 6 * 1024;
 
 /// Select a model tier for the given hardware profile.
 ///
-/// Capable hardware (ample RAM, a sizable GPU, or an NPU) gets Nemotron Nano;
-/// constrained hardware gets the lighter Phi tier (`AC-AI-2`).
-pub fn select_tier(profile: &HardwareProfile) -> ModelTier {
-    if profile.has_npu || profile.vram_mb >= CAPABLE_VRAM_MB || profile.ram_mb >= CAPABLE_RAM_MB {
-        ModelTier::NemotronNano
-    } else {
-        ModelTier::Phi3Mini
+/// Returns only bundled tiers: Phi-3 mini on every device, until a Nemotron
+/// install path exists (ADR-HS-009 records this AC-AI-2 scope change). Whether
+/// the device can run it at all is [`memory_shortfall`]'s question.
+pub fn select_tier(_profile: &HardwareProfile) -> ModelTier {
+    ModelTier::Phi3Mini
+}
+
+/// If the device has too little free memory for the bundled model, the
+/// user-facing message that names the requirement; otherwise `None`.
+pub fn memory_shortfall(profile: &HardwareProfile) -> Option<String> {
+    if profile.available_ram_mb >= MIN_AVAILABLE_RAM_MB {
+        return None;
     }
+    Some(format!(
+        "Ember needs at least 6 GB of free memory to run on this device, and {} is free now. \
+         Close other apps and restart Hearth Suite to try again.",
+        gigabytes(profile.available_ram_mb)
+    ))
+}
+
+#[allow(clippy::cast_precision_loss)] // display only; RAM sizes are far below 2^52
+fn gigabytes(mb: u64) -> String {
+    format!("{:.1} GB", mb as f64 / 1024.0)
 }

@@ -1,6 +1,6 @@
 {
   "name": "@hearth/contacts",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Hearth Suite Contacts, local-first address book, shared across Writer, Records, and Calendar.",
   "license": "Apache-2.0",

@@ -35,8 +35,8 @@ impl<B: InferenceBackend> Ember<B> {
     /// the prompt, applies the effort budget, and streams tokens from the local
     /// backend. No content leaves the device.
     pub fn run(&self, task: Task, context: &Context, effort: Effort) -> Generation {
-        let prompt = assemble(task, context);
         let budget = effort.budget(self.tier);
+        let prompt = assemble(task, context, budget);
         let stream = self.backend.generate(&prompt, budget);
         Generation::new(self.tier, stream)
     }

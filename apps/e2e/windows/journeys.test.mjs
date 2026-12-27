@@ -180,6 +180,58 @@ test("ac_sec_16: the core drops the phrase after onboarding; Settings reveals it
   });
 });
 
+test("ac_ai_12: Ember shows the core's tier and answers on this device", async () => {
+  await withApp("ember", async (s) => {
+    // The model is verified and loaded in the background; wait for a verdict.
+    const status = await until(
+      async () => {
+        const st = await s.core("ember_status");
+        return st.state === "loading" ? null : st;
+      },
+      { what: "Ember's model check", timeoutMs: 120_000 },
+    );
+    const tiers = await s.core("ember_tiers");
+    const active = tiers.filter((t) => t.active);
+    assert.equal(active.length, 1);
+    assert.equal(active[0].id, "phi3_mini");
+
+    await openFromRail(s, "New document");
+    const note = await s.find(".hb-ember__foot .hb-ember__tier");
+    await until(async () => (await note.text()).startsWith(active[0].name), {
+      what: `the panel to show ${active[0].name}`,
+    });
+
+    if (status.state !== "ready") {
+      // No model in this build (or too little memory): the panel says why.
+      await until(
+        async () =>
+          (
+            await s.execute(
+              "return [...document.querySelectorAll('.hb-ember__bubble')].map(b => b.textContent)",
+            )
+          ).some((t) => t === status.message),
+        { what: "the not-ready message in the panel" },
+      );
+      await shot(s, "ember-not-ready");
+      return;
+    }
+    const input = await s.find(".hb-ember__input-row input");
+    await input.click();
+    await input.type("Write one short sentence about a quiet garden.");
+    await (await s.find('[aria-label="Ask Ember"]')).click();
+    await until(
+      async () =>
+        (
+          await s.execute(
+            "return [...document.querySelectorAll('.hb-ember__msg .hb-ember__tier')].map(t => t.textContent)",
+          )
+        ).some((t) => t === `Generated on this device · ${status.model}`),
+      { what: "a reply generated on this device", timeoutMs: 240_000 },
+    );
+    await shot(s, "ember-reply");
+  });
+});
+
 test("ac_win_5: Writer takes text and Sheets evaluates a formula", async () => {
   await withApp("modules", async (s) => {
     let before = await s.core("list_bundles");

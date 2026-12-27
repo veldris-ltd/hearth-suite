@@ -1617,7 +1617,9 @@ export class Writer {
   private renderEmberPanel(): HTMLElement {
     if (!this.emberPanel) {
       this.emberPanel = new EmberPanel<EmberRequest>({
-        run: (req) => this.client.runEmber(req),
+        run: (req, onText) => this.client.runEmber({ ...req, module: "writer" }, onText),
+        tier: this.client.activeTierName(),
+        status: this.client.emberStatus(),
         intro:
           "I can draft, rewrite, summarise, or answer questions about this document, all on your device.",
         suggestions: EMBER_ACTIONS.map((action) => ({

@@ -74,6 +74,26 @@ never your content. You can self-host the relay (see the self-hosting guide).
 Hearth Suite imports legacy `.wps` / `.wks` / `.wdb` files, recovering text and tables
 into Writer/Sheets/Records.
 
+## Ember, the on-device assistant
+
+Ember runs a language model on your computer. It works with no internet connection, and nothing you
+ask or show it leaves the device.
+
+- **What it can do offline:** draft, rewrite, summarise and change tone in Writer; turn a request
+  into a formula in Sheets ("sum of column B where column A is London"); turn a request into a
+  filter in Records ("customers in Leeds added this year"); answer questions about the open
+  document.
+- **What it will not do:** look anything up online, or guess at facts it was not given. It says so
+  instead.
+- **Checks before anything is applied:** a formula must use functions Sheets knows, and a filter
+  must use the table's operators. Otherwise Ember says it couldn't build one, and nothing changes.
+- **Model:** Phi-3-mini-4k-instruct (Q4), MIT licence, shipped with Hearth Suite. Each panel shows
+  the model in use. Hearth Suite checks the model file every time it starts; if the file is damaged,
+  Ember says so and stays off until you reinstall.
+- **Hardware:** at least 6 GB of free memory. Replies stream as they are written. On a 4-core
+  computer a short request typically starts answering within about 10 seconds, and a long document
+  takes longer.
+
 ## Privacy at a glance
 
 - No account, no telemetry, no cloud by default.

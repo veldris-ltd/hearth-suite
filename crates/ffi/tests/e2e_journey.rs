@@ -51,6 +51,9 @@ fn create_edit_ember_seal_reopen_offline() {
             document: String::from_utf8_lossy(LETTER).into_owned(),
             request: "Make the opening warmer.".to_owned(),
             effort: EffortDto::Balanced,
+            selection: None,
+            context: None,
+            module: None,
         })
         .expect("run ember");
     assert!(ember.device_local, "Ember must run on-device (AC-QA-4)");

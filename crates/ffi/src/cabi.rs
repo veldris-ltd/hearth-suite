@@ -73,6 +73,11 @@ struct IdParam {
 }
 
 #[derive(Deserialize)]
+struct JobParam {
+    job: u32,
+}
+
+#[derive(Deserialize)]
 struct ReorderParam {
     id: String,
     order: Vec<String>,
@@ -150,6 +155,13 @@ pub(crate) fn dispatch(core: &mut HearthCore, method: &str, params: Value) -> Re
         }
         "run_ember" => json_of(&core.run_ember(&from_value::<EmberRequest>(params)?)?)?,
         "ember_tiers" => json_of(&core.ember_tiers())?,
+        "ember_status" => json_of(&core.ember_status())?,
+        "ember_start" => json_of(&core.ember_start(&from_value::<EmberRequest>(params)?))?,
+        "ember_poll" => json_of(&core.ember_poll(from_value::<JobParam>(params)?.job)?)?,
+        "ember_cancel" => {
+            core.ember_cancel(from_value::<JobParam>(params)?.job);
+            json!(null)
+        }
         "create_table" => {
             let r: CreateTableRequest = from_value(params)?;
             json!(core.create_table(&r.bundle_id, &r.name)?)

@@ -17,9 +17,27 @@ platform="${1:?usage: package.sh <linux|windows|macos>}"
 # Workspace dependencies (no-op when already installed by the job).
 pnpm install --frozen-lockfile
 
+# Versions (P13.3, AC-REL-4), all from the workspace version (scripts/version.mjs):
+#   HEARTH_APP_VERSION    the app and installer version: X.Y.Z on a tag build,
+#                         X.Y.Z-beta.<run number> on other CI builds, X.Y.Z locally
+#   HEARTH_BUILD_VERSION  the integer TUF metadata version of that app version: the
+#                         rollback floor baked into the updater (updater.rs) and the
+#                         version ci/tuf/generate-metadata.sh signs
+# An explicit HEARTH_APP_VERSION must be the version this build would carry anyway.
+derived_version="$(node scripts/version.mjs build)"
+if [ -n "${HEARTH_APP_VERSION:-}" ] && [ "$HEARTH_APP_VERSION" != "$derived_version" ]; then
+  echo "package.sh: HEARTH_APP_VERSION $HEARTH_APP_VERSION differs from $derived_version (scripts/version.mjs)" >&2
+  exit 1
+fi
+HEARTH_APP_VERSION="$derived_version"
+HEARTH_BUILD_VERSION="$(node scripts/version.mjs tuf "$HEARTH_APP_VERSION")"
+export HEARTH_APP_VERSION HEARTH_BUILD_VERSION
+echo "package.sh: version $HEARTH_APP_VERSION (TUF $HEARTH_BUILD_VERSION)"
+# AC-LAUNCH-6: no build without release notes in CHANGELOG.md.
+node scripts/release-notes.mjs --check "$HEARTH_APP_VERSION"
+
 # Build stamp shown in Settings > About (AC-WIN-1): the short commit this build
-# came from. HEARTH_BUILD_VERSION is separate: it is the integer TUF metadata
-# floor used for rollback protection (updater.rs), not a display string.
+# came from.
 if [ -z "${HEARTH_BUILD_COMMIT:-}" ]; then
   sha="${GITHUB_SHA:-${CI_COMMIT_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}}"
   HEARTH_BUILD_COMMIT="${sha:0:7}"
@@ -37,6 +55,25 @@ pnpm --filter "@hearth/desktop..." build
 icons_dir="apps/desktop/src-tauri/icons"
 if [ ! -f "$icons_dir/icon.ico" ] || [ ! -f "$icons_dir/icon.icns" ]; then
   pnpm --filter @hearth/desktop exec tauri icon ../mobile/resources/icon.png
+fi
+
+# 2b. Ember's model (P13.2, ADR-HS-009). With HEARTH_BUNDLE_MODEL=1, fetch and
+#     verify the pinned GGUF (ci/desktop/fetch-model.sh). Linux and macOS bundle
+#     it as a Tauri resource. Windows installers cannot hold a single 2.4 GB
+#     file (MSI cabinets and NSIS data stop at 2 GB), so on Windows the model is
+#     staged beside the installer in dist/models/ and the app reads it from
+#     %APPDATA%\Hearth\models; ADR-HS-009 records this pending a decision.
+#     Without the flag, only models.lock ships and Ember reports "not installed".
+models_dir="apps/desktop/src-tauri/resources/models"
+sidecar=""
+if [ "${HEARTH_BUNDLE_MODEL:-0}" = "1" ]; then
+  ci/desktop/fetch-model.sh
+  if [ "$platform" = "windows" ]; then
+    sidecar="$(mktemp -d)"
+    mv "$models_dir"/*.gguf "$sidecar"/
+  fi
+else
+  rm -f "$models_dir"/*.gguf
 fi
 
 # 3. Build the Tauri bundle (compiles the embedded Rust core + installers).
@@ -93,3 +130,11 @@ done)
 
 echo "Staged desktop artifacts for ${platform}:"
 ls -1 dist
+
+# 6. Windows: the verified model and its lock, delivered beside the installer.
+if [ -n "$sidecar" ]; then
+  mkdir -p dist/models
+  mv "$sidecar"/*.gguf dist/models/
+  cp "$models_dir/models.lock" "$models_dir"/LICENSE-*.txt dist/models/
+  rmdir "$sidecar"
+fi

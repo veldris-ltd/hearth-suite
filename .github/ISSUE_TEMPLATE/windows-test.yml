@@ -17,7 +17,7 @@ body:
     attributes:
       label: Build
       description: From Help > About Hearth Suite, the Version, Commit and Update channel lines.
-      placeholder: "e.g. 0.1.42 · 8514363 · beta"
+      placeholder: "e.g. 1.0.0-beta.42 · 8514363 · beta"
     validations:
       required: true
   - type: input

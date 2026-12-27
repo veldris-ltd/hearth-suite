@@ -1,0 +1,15 @@
+# The on-device model bundled with the Hearth Suite desktop installer (P13.2,
+# ADR-HS-009). CI fetches `source` once into a cache keyed by `sha256` and
+# bundles the file as a Tauri resource; the app verifies size and SHA-256
+# before llama.cpp maps it (AC-AI-7). The model file itself is not committed.
+#
+# Source: Hugging Face microsoft/Phi-3-mini-4k-instruct-gguf, pinned to
+# revision a64113399c2f6b8ad3e11c394733a2ddadaa7f33. Licence: MIT.
+
+[[model]]
+name = "Phi-3-mini-4k-instruct Q4"
+file = "Phi-3-mini-4k-instruct-q4.gguf"
+sha256 = "8a83c7fb9049a9b2e92266fa7ad04933bb53aa1e85136b7b30f1b8000ff2edef"
+size = 2393231072
+licence = "MIT"
+source = "https://huggingface.co/microsoft/Phi-3-mini-4k-instruct-gguf/resolve/a64113399c2f6b8ad3e11c394733a2ddadaa7f33/Phi-3-mini-4k-instruct-q4.gguf"

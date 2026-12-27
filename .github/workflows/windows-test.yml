@@ -6,8 +6,10 @@
 # 14 days. It lives in its own workflow so a test build does not start the full
 # ci.yml release matrix.
 #
+# Both channels carry version <workspace version>-beta.<run number> (P13.3,
+# scripts/version.mjs), for example 1.0.0-beta.57.
 # channel=test  unsigned unless the test certificate is provisioned; no updater.
-# channel=beta  test-signed, versioned 0.1.<run number>, pinned to the beta
+# channel=beta  test-signed, pinned to the beta
 #               updater and TUF keys, with signed feed metadata; publish=true
 #               uploads it to the beta feed.
 #
@@ -34,6 +36,10 @@ on:
         default: false
       e2e:
         description: Install the build on a clean runner and run the Windows journeys (P12.3)
+        type: boolean
+        default: true
+      ember-model:
+        description: Fetch and verify Ember's model (2.4 GB) and ship it as a separate artifact (P13.2)
         type: boolean
         default: true
 
@@ -83,8 +89,6 @@ jobs:
       - name: Build Windows installers (Tauri)
         env:
           HEARTH_UPDATE_CHANNEL: ${{ inputs.channel }}
-          HEARTH_APP_VERSION: ${{ inputs.channel == 'beta' && format('0.1.{0}', github.run_number) || '' }}
-          HEARTH_BUILD_VERSION: ${{ inputs.channel == 'beta' && github.run_number || '' }}
           HEARTH_UPDATE_URL: ${{ inputs.channel == 'beta' && vars.HEARTH_FEED_URL || '' }}
           HEARTH_UPDATER_PUBKEY: ${{ inputs.channel == 'beta' && vars.HEARTH_BETA_UPDATER_PUBKEY || '' }}
           HEARTH_ROOT_KEY_ID: ${{ inputs.channel == 'beta' && vars.HEARTH_BETA_ROOT_KEY_ID || '' }}
@@ -94,17 +98,20 @@ jobs:
           HEARTH_WIN_SIGN_MODE: ${{ secrets.HEARTH_WIN_TEST_PFX_B64 != '' && 'test' || '' }}
           HEARTH_WIN_TEST_PFX_B64: ${{ secrets.HEARTH_WIN_TEST_PFX_B64 }}
           HEARTH_WIN_TEST_PFX_PASSWORD: ${{ secrets.HEARTH_WIN_TEST_PFX_PASSWORD }}
+          # P13.2: the model is staged in dist/models, beside the installer,
+          # because MSI and NSIS cannot hold a 2.4 GB file (ADR-HS-009).
+          HEARTH_BUNDLE_MODEL: ${{ inputs.ember-model && '1' || '0' }}
         run: |
           # Empty strings would read as configured values to option_env!; unset them.
-          for var in HEARTH_APP_VERSION HEARTH_BUILD_VERSION HEARTH_UPDATE_URL HEARTH_UPDATER_PUBKEY \
+          for var in HEARTH_UPDATE_URL HEARTH_UPDATER_PUBKEY \
             HEARTH_ROOT_KEY_ID HEARTH_ROOT_PUBKEY_B64 HEARTH_WIN_SIGN_MODE; do
             if [ -z "${!var:-}" ]; then unset "$var"; fi
           done
           ci/desktop/package.sh windows
-      - name: Check installers against AC-WIN-1
+      - name: Check installers against AC-WIN-1 and AC-REL-4
         env:
           HEARTH_DIST_DIR: ${{ github.workspace }}/dist
-        run: node --test apps/desktop/tests/ac_win_1.test.mjs
+        run: node --test apps/desktop/tests/ac_win_1.test.mjs apps/desktop/tests/ac_rel_4.test.mjs
       - name: ac_win_3 verify test signatures
         if: env.HAVE_TEST_PFX == 'true'
         shell: pwsh
@@ -133,12 +140,15 @@ jobs:
         env:
           HEARTH_RELEASE_ROLE_SEED: ${{ secrets.HEARTH_RELEASE_ROLE_SEED }}
           HEARTH_ROOT_KEY_ID: ${{ vars.HEARTH_BETA_ROOT_KEY_ID }}
-          HEARTH_RELEASE_VERSION: ${{ github.run_number }}
           HEARTH_FEED_URL: ${{ vars.HEARTH_FEED_URL }}
         run: |
-          ci/tuf/generate-metadata.sh dist
-          node ci/tuf/tauri-manifest.mjs --dir dist --version "0.1.$HEARTH_RELEASE_VERSION" \
-            --base-url "$HEARTH_FEED_URL" --channel beta
+          # P13.3: one version for the app, the installers and the metadata
+          # (scripts/version.mjs): 1.0.0-beta.<run number>, TUF version from it.
+          version="$(node scripts/version.mjs build)"
+          HEARTH_RELEASE_VERSION="$(node scripts/version.mjs tuf "$version")" ci/tuf/generate-metadata.sh dist
+          node ci/tuf/tauri-manifest.mjs --dir dist --version "$version" \
+            --base-url "$HEARTH_FEED_URL" --channel beta \
+            --notes "$(node scripts/release-notes.mjs "$version")"
       - name: Publish to the beta feed
         if: inputs.channel == 'beta' && inputs.publish
         env:
@@ -160,6 +170,18 @@ jobs:
             dist/*.json
           if-no-files-found: error
           retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.ember-model
+        with:
+          # Testers copy both files into %APPDATA%\Hearth\models (tester guide).
+          name: hearth-suite-ember-model-${{ github.run_number }}
+          path: |
+            dist/models/*.gguf
+            dist/models/models.lock
+            dist/models/LICENSE-*.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
 
   # P12.3 (AC-WIN-2, AC-WIN-5, AC-WIN-6): install the MSI just built on a fresh
   # runner, run the journeys in apps/e2e/windows against the installed app with

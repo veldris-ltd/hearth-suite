@@ -1,6 +1,6 @@
 {
   "name": "@hearth/writer",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Writer, Hearth Suite's word processing editor.",
   "license": "Apache-2.0",

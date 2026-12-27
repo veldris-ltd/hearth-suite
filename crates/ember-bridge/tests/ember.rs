@@ -48,36 +48,27 @@ fn writer_request_is_device_local() {
     assert!(backend.last_prompt().contains("SECRET-DOC-BODY"));
 }
 
-/// AC-AI-2: tiering picks Phi on constrained hardware and Nemotron on capable
-/// hardware, and the manual override wins.
+/// AC-AI-2 (scope changed by ADR-HS-009): tiering returns only bundled tiers,
+/// so every device gets Phi-3 mini until Nemotron has an install path; the
+/// manual override still wins.
 #[test]
-#[allow(clippy::similar_names)] // parallel `capable_*` profile names are intentional
 fn adaptive_model_tiering() {
-    let constrained = HardwareProfile {
-        ram_mb: 4_000,
-        vram_mb: 0,
-        has_npu: false,
+    let profile = |ram_mb, vram_mb, has_npu| HardwareProfile {
+        ram_mb,
+        available_ram_mb: ram_mb / 2,
+        vram_mb,
+        has_npu,
     };
-    let capable_ram = HardwareProfile {
-        ram_mb: 32_000,
-        vram_mb: 0,
-        has_npu: false,
-    };
-    let capable_gpu = HardwareProfile {
-        ram_mb: 8_000,
-        vram_mb: 8_000,
-        has_npu: false,
-    };
-    let capable_npu = HardwareProfile {
-        ram_mb: 8_000,
-        vram_mb: 0,
-        has_npu: true,
-    };
-
-    assert_eq!(select_tier(&constrained), ModelTier::Phi3Mini);
-    assert_eq!(select_tier(&capable_ram), ModelTier::NemotronNano);
-    assert_eq!(select_tier(&capable_gpu), ModelTier::NemotronNano);
-    assert_eq!(select_tier(&capable_npu), ModelTier::NemotronNano);
+    for hw in [
+        profile(4_000, 0, false),
+        profile(32_000, 0, false),
+        profile(8_000, 8_000, false),
+        profile(8_000, 0, true),
+    ] {
+        let tier = select_tier(&hw);
+        assert_eq!(tier, ModelTier::Phi3Mini, "{hw:?}");
+        assert!(tier.is_bundled());
+    }
 
     // Manual override is honoured regardless of detected hardware.
     let ember = Ember::with_tier(MockBackend::canned("x"), ModelTier::NemotronNano);
@@ -115,12 +106,11 @@ fn effort_control_changes_depth() {
     );
 }
 
-/// AC-AI-5: a natural-language Sheets request yields a formula and explanation.
+/// AC-AI-5: a natural-language Sheets request yields a formula. The output
+/// contract (P13.2) asks for the formula line alone; the caller checks it.
 #[test]
 fn sheets_natural_language_formula() {
-    let backend = Arc::new(MockBackend::canned(
-        "=SUM(A1:A10)\nExplanation: adds the values in cells A1 through A10.",
-    ));
+    let backend = Arc::new(MockBackend::canned("=SUM(A1:A10)"));
     let ember = Ember::with_tier(backend.clone(), ModelTier::NemotronNano);
 
     let context = Context::new("total of column A, rows 1 to 10").with_selection("A1:A10");
@@ -131,10 +121,14 @@ fn sheets_natural_language_formula() {
     )
     .unwrap();
 
-    assert!(text.contains("=SUM(A1:A10)"));
-    assert!(text.to_lowercase().contains("explanation"));
-    // The prompt directs the model to produce a formula plus explanation.
-    assert!(backend.last_prompt().to_lowercase().contains("formula"));
+    assert_eq!(
+        hearth_ember_bridge::contract::check_formula(&text).unwrap(),
+        "=SUM(A1:A10)"
+    );
+    // The prompt directs the model to produce one formula line.
+    assert!(backend
+        .last_prompt()
+        .contains("Output one formula line starting with =, nothing else."));
 }
 
 /// AC-AI-6: local RAG retrieves on-device and feeds generation locally.

@@ -1,0 +1,2 @@
+# The model file is fetched by CI (ci/desktop/fetch-model.sh), never committed.
+*.gguf

@@ -9,7 +9,7 @@
 // beside it. Windows uses the MSI; the setup.exe stays a manual download.
 //
 // Usage:
-//   node ci/tuf/tauri-manifest.mjs --dir dist --version 0.1.42 \
+//   node ci/tuf/tauri-manifest.mjs --dir dist --version 1.0.0-beta.42 \
 //     --base-url https://updates.example --channel beta [--notes "..."] [--out dist/latest.json]
 
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
