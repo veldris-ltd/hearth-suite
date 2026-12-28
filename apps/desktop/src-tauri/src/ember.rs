@@ -31,6 +31,8 @@ pub struct EmberSetup {
     pub backend: Arc<dyn InferenceBackend>,
     /// What the panel shows about it.
     pub status: EmberStatusDto,
+    /// The verified weights file name, once the model is loaded (diagnostics).
+    pub model_file: Option<String>,
 }
 
 impl EmberSetup {
@@ -39,6 +41,7 @@ impl EmberSetup {
         Self {
             backend: Arc::new(UnconfiguredBackend::loading()),
             status: status("loading", None, None, None),
+            model_file: None,
         }
     }
 
@@ -66,6 +69,7 @@ fn unavailable(state: &str, message: String) -> EmberSetup {
     EmberSetup {
         backend: Arc::new(UnconfiguredBackend::with_message(message.clone())),
         status: status(state, Some(message), None, None),
+        model_file: None,
     }
 }
 
@@ -107,6 +111,7 @@ pub fn load(candidates: &[PathBuf], hardware: &HardwareProfile) -> EmberSetup {
                 Some(verified.lock().name.clone()),
                 Some(verified.lock().sha256.clone()),
             ),
+            model_file: Some(verified.lock().file.clone()),
             backend: Arc::new(backend),
         },
         Err(err) => {

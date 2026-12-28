@@ -99,8 +99,6 @@ function caldavTransport(): CalDavTransport | undefined {
   return fetchCalDavTransport(nativeFetch);
 }
 
-let windowSeq = 0;
-
 /** Open a document target in a new window, Tauri WebviewWindow, else a tab. */
 function openWindow(target: OpenTarget): void {
   const params = new URLSearchParams({ module: target.module });
@@ -108,12 +106,13 @@ function openWindow(target: OpenTarget): void {
     params.set("open", target.bundleId);
   }
   const url = `index.html?${params.toString()}`;
-  windowSeq += 1;
   if (hasTauri()) {
-    void import("@tauri-apps/api/webviewWindow")
-      .then(({ WebviewWindow }) => {
-        new WebviewWindow(`doc-${windowSeq}`, { url, title: "Hearth Suite" });
-      })
+    // The native side builds the window so it carries the shared WebView2 arguments
+    // (src-tauri/src/window.rs) and validates the module and Bundle ID.
+    void import("@tauri-apps/api/core")
+      .then(({ invoke }) =>
+        invoke("open_document_window", { module: target.module, bundleId: target.bundleId }),
+      )
       .catch(() => window.open(url, "_blank"));
   } else {
     window.open(url, "_blank");

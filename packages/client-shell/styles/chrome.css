@@ -11,8 +11,25 @@ body,
 #app {
   block-size: 100%;
 }
+/* Theme colour and font on body, not only on .hb-app: dialogs, Help and the first-use tips
+   attach to body, outside .hb-app, and otherwise fall back to the browser's black serif text,
+   unreadable on the dark surface. color-scheme lets native controls and scrollbars follow. */
+:root {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+  }
+}
 body {
   margin: 0;
+  background: var(--hb-color-bg);
+  color: var(--hb-color-text);
+  font-family: var(--hb-font-sans);
 }
 
 .hb-app {
@@ -180,6 +197,11 @@ body {
   flex: 1;
   min-block-size: 0;
   overflow: auto;
+}
+/* One navigation's view host (index.ts viewHost): layout-neutral, so views lay out as
+   direct children of the content region, as before. */
+.hb-chrome__view {
+  display: contents;
 }
 .hb-chrome__error {
   padding: var(--hb-space-6);

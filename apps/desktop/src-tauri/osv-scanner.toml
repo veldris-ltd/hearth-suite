@@ -53,3 +53,24 @@ as an optional dependency of serde_with that no crate here enables;
 `cargo tree -i chrono --target all` is empty, so chrono is never compiled into
 the desktop binary.
 """
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0724"
+ignoreUntil = 2027-01-31
+reason = """
+zbus 5.19.0 stops reading a D-Bus connection after a message header with an
+unknown field (local denial of service, CVSS 5.5; fixed only in zbus 6.9.0).
+Linux only: the desktop app is a client on the user's session bus, for
+notifications (tauri-plugin-notification 2.8.1, the latest, still requires
+zbus 5) and for the Secret Service that holds the seed's wrapping key
+(zbus-secret-service-keyring-store 1.0.1). A peer on that bus could make those
+calls fail; custody fails closed (no seed, no plaintext fallback, ADR-HS-008)
+and nothing is disclosed. Short expiry: move the keyring store to 2.0.0
+(zbus 6) once it is past the seven-day release cooldown (P13.5 findings), and
+drop this entry when the notification plugin moves to zbus 6.
+"""
+
+[[IgnoredVulns]]
+id = "GHSA-pw6x-mf6v-82h4"
+ignoreUntil = 2027-01-31
+reason = "GHSA alias of RUSTSEC-2026-0724; see that entry."

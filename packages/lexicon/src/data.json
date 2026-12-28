@@ -1,5 +1,5 @@
 {
-  "license": "CC0-1.0. Original, concise definitions compiled for Hearth Suite as a starter sample, NOT copied from any proprietary dictionary. The production lexicon loads a full open-licence dataset (WordNet 3.0 / Wiktionary, licence-checked) through the core `lexicon` FFI capability; this file is the offline fallback and the shape contract.",
+  "license": "CC0-1.0. Original, concise definitions compiled for Hearth Suite as a starter sample, NOT copied from any proprietary dictionary. It is the dev and test set and the web preview's dictionary. Desktop and mobile clients load the production lexicon, WordNet 3.1 under the WordNet licence, from the core through the `lexicon_dataset` FFI; this file is the offline fallback and the shape contract.",
   "source": "hearth-sample",
   "entries": {
     "calm": {

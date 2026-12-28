@@ -105,6 +105,11 @@ if [ "$(cat "$overrides")" != "{}" ]; then
   echo "Tauri overrides: $(cat "$overrides")"
   build_args+=(--config src-tauri/target/build-overrides.conf.json)
 fi
+# The test channel adds the webdriver feature so the Windows e2e job can drive the app
+# (apps/desktop/src-tauri/src/window.rs). It never reaches a beta or stable build.
+if [ "${HEARTH_UPDATE_CHANNEL:-stable}" = "test" ]; then
+  build_args+=(--features webdriver)
+fi
 pnpm --filter @hearth/desktop exec tauri build ${build_args[@]+"${build_args[@]}"}
 
 # 5. Collect installers, Tauri updater signatures (.sig) and checksums into dist/.

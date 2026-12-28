@@ -12,7 +12,6 @@ use hearth_ember_bridge::{
 };
 use hearth_key_manager::RecoveryPhrase;
 use hearth_legacy_import::{decode_bytes, Decoded, LegacyFormat};
-use hearth_lexicon::Lexicon;
 use hearth_seal::{seal, unseal, verify, Grant, Identity, PublicIdentity, SealedBundle};
 use hearth_store::models::{DocType, RecordRow, RecordValue, RowValues};
 use hearth_store::Store;
@@ -46,9 +45,6 @@ pub struct HearthCore {
     /// until onboarding confirms the user saved it (seam #7, ADR-HS-008). The
     /// type zeroises on drop, so releasing it wipes the words from memory.
     recovery_phrase: Option<RecoveryPhrase>,
-    /// The offline dictionary/thesaurus (seam #9). The embedded CC0 sample here;
-    /// a production build loads the full WordNet/Wiktionary dataset.
-    lexicon: Lexicon,
 }
 
 impl HearthCore {
@@ -79,7 +75,6 @@ impl HearthCore {
             jobs: Jobs::default(),
             sync: SyncConfig::default(),
             recovery_phrase,
-            lexicon: Lexicon::sample(),
         })
     }
 
@@ -262,13 +257,16 @@ impl HearthCore {
 
     /// The full offline lexicon dataset as a `{ word: record }` map, so the
     /// client hydrates its dictionary/thesaurus from the core through the FFI
-    /// (seam #9). The embedded CC0 sample here; production returns the full
-    /// WordNet/Wiktionary set behind the identical shape.
+    /// (seam #9): the production WordNet 3.1 set (P13.4, AC-WRITER-5).
+    ///
+    /// The core does not keep the dataset in memory: the client asks once per
+    /// session and holds the map itself, so it is parsed here on request.
     ///
     /// # Errors
-    /// Returns an error only if the entry map cannot be serialised.
+    /// Returns an error only if the embedded dataset cannot be parsed.
     pub fn lexicon_dataset(&self) -> Result<Value> {
-        Ok(serde_json::to_value(self.lexicon.entries())?)
+        let mut dataset: Value = serde_json::from_str(hearth_lexicon::PRODUCTION_JSON)?;
+        Ok(dataset["entries"].take())
     }
 
     // ---- preferences -------------------------------------------------------

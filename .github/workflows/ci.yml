@@ -12,8 +12,10 @@
 # (AC-CI-1). To keep Actions usage down, pull requests run the checks only:
 # the platform build matrix, fuzzing and the reproducible build run on a push
 # to main (and on a manual run), and pushes to dev run nothing because the
-# pull request into main already covers them. Audit fails on any Rust advisory or a HIGH/CRITICAL npm advisory
-# (AC-CI-2); sign rejects unsigned artifacts (AC-CI-3); reproducible-build checks
+# pull request into main already covers them. Audit fails on any Rust advisory, an
+# unexcepted osv-scanner finding, a HIGH/CRITICAL npm advisory or a licence outside
+# the OSI-only allow-list (AC-CI-2, AC-CI-6); dependency-review lists a pull
+# request's lockfile changes; sign rejects unsigned artifacts (AC-CI-3); reproducible-build checks
 # hash stability (AC-CI-4).
 name: ci
 
@@ -51,6 +53,23 @@ jobs:
         with:
           rust-components: rustfmt, clippy
       - run: ci/jobs/lint.sh
+
+  # Dependency review (P13.5): lockfile changes against the base branch in the job
+  # summary; fails on a package from outside its registry. Portable replacement
+  # for GitHub's dependency-review action, which needs Advanced Security on a
+  # private repository. Pull requests only; no other job waits on it.
+  dependency-review:
+    name: dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      # Keeps the checkout token (contents: read) so the job can fetch the base
+      # commit from this private repository; the checkout is shallow.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - run: ci/jobs/dependency-review.sh
+        env:
+          DEPENDENCY_REVIEW_BASE: ${{ github.event.pull_request.base.sha }}
 
   # Developer Certificate of Origin for inbound public pull requests (CONTRIBUTING.md).
   # Runs only on the public repository: maintainer commits reach it as signed

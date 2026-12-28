@@ -91,7 +91,7 @@ emit no telemetry.
 
 - **RBAC + audit:** operators get least privilege by default; every action is
   recorded in an append-only, tamper-evident audit log. Sign-in is WebAuthn
-  (hardware-backed). See `docs/build/gates/admin-control-panel.md`.
+  (hardware-backed).
 - **Relay is zero-knowledge:** it stores only opaque sealed blobs; quotas and
   blob lifecycle (expire → reclaim) are managed without ever reading content.
 - **Backups:** back up the encrypted object store and the operational DB. Neither

@@ -6,7 +6,9 @@ cost**. This guide gets you from install to your first sealed Bundle.
 
 ## 1. Install
 
-Download the signed installer for your platform from the releases page:
+Download the signed installer for your platform from the
+[download page](https://hearth-suite.app/download/), which lists each released file with its
+checksum and signature:
 
 | Platform | Installer |
 | -------- | --------- |
@@ -15,9 +17,9 @@ Download the signed installer for your platform from the releases page:
 | Linux    | `.AppImage` or `.deb` |
 | iOS / Android | App Store / Google Play, or the F-Droid / sideload build on Android |
 
-Every installer is **code-signed** and carries a **SLSA provenance attestation**
-and an **SBOM**; updates are verified against pinned signing roots before they
-install (see `docs/build/gates/desktop-packaging.md`).
+Every installer is **code-signed** and ships with a **SHA-256 checksum** and a
+**Sigstore signature**; the download page shows how to check both. Updates are
+verified against pinned signing roots before they install.
 
 > No sign-up, no licence key. Hearth Suite opens straight into **The Mantel**.
 
@@ -51,9 +53,10 @@ A **Bundle** is an open, signed archive you can back up or move anywhere.
 
 ## 6. On-device AI (Ember)
 
-Ember uses a local model. On a fresh install it defaults to the smallest viable
-tier; you can download a larger model **only over Wi-Fi, only with your consent**.
-Nothing you write is ever sent to a server.
+Ember uses a local model that ships with Hearth Suite, so it works from the first
+start with no download. Nothing you write is ever sent to a server. See the
+[user guide](user-guide.md#ember-the-on-device-assistant) for what it can do and
+the hardware it needs.
 
 ## Next steps
 

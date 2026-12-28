@@ -44,6 +44,24 @@ const PAIRS = [
   ["text-muted", "bg", 5.5],
   ["text-on-primary", "primary", 4.5],
   ["sealed-text", "sealed-bg", 6.6],
+  // Link text (and ghost buttons, which use text-link) sits on any background, the page
+  // background included. The light text-link was #B5531F, 4.3:1 on bg (F-P14.2-2).
+  ["text-link", "bg", 4.5],
+  ["text-link", "bg-subtle", 4.5],
+  ["text-link", "surface", 4.5],
+  ["text-link", "surface-sunken", 4.5],
+  ["text-link", "paper", 4.5],
+  // text-subtle carries real information (timestamps, log numbers, the Ember model tier), so it
+  // meets AA on every background too. It was #8A7A6C in both themes: 3.3:1 on bg-subtle in
+  // light and 3.7:1 on surface-raised in dark (F-P14.2-5).
+  ["text-subtle", "bg", 4.5],
+  ["text-subtle", "bg-subtle", 4.5],
+  ["text-subtle", "surface", 4.5],
+  ["text-subtle", "surface-raised", 4.5],
+  ["text-subtle", "surface-sunken", 4.5],
+  ["text-subtle", "paper", 4.5],
+  // primary is a fill colour, used as text only on surfaces (selected segments, chips).
+  ["primary", "surface", 4.5],
 ];
 
 for (const theme of ["light", "dark"]) {
@@ -63,6 +81,15 @@ test("light: white text on the seal/trust accent meets AA (>= 6.3)", () => {
   const c = tokens.semantic.light;
   const ratio = contrast(c["text-on-primary"], c.accent);
   assert.ok(ratio >= 6.3, `light: white on accent = ${ratio.toFixed(2)}:1 (need >= 6.3)`);
+});
+
+// The Pro badge and Pro pill set white text on an ember-600 to ember-700 gradient in both themes
+// (components.css). Both ends must meet AA; it started at ember-500 (3.6:1).
+test("white text meets AA along the Pro badge gradient", () => {
+  for (const stop of ["600", "700"]) {
+    const ratio = contrast("#FFFFFF", tokens.ramp.ember[stop]);
+    assert.ok(ratio >= 4.5, `white on ember-${stop} = ${ratio.toFixed(2)}:1 (need >= 4.5)`);
+  }
 });
 
 function channels(hex) {

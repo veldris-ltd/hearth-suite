@@ -2,10 +2,10 @@
  * Hearth Suite lexicon, offline dictionary definitions and thesaurus synonyms.
  *
  * Fully local: never makes a network call. The default `lookup`/`define`/
- * `synonyms` run over a bundled open-licence sample (`data.json`); the
- * production build loads the full WordNet/Wiktionary dataset through the core
- * `lexicon` FFI capability and constructs a {@link Lexicon} with the same shape
- * via {@link createLexicon}. Surfaces (Writer lookup, Mantel utility, Ember
+ * `synonyms` run over a bundled CC0 sample (`data.json`); desktop and mobile
+ * clients load the production WordNet 3.1 dataset through the core
+ * `lexicon_dataset` FFI and construct a {@link Lexicon} with the same shape via
+ * {@link createLexicon}. Surfaces (Writer lookup, Mantel utility, Ember
  * elaboration) depend only on this stable interface.
  */
 
@@ -29,7 +29,7 @@ let active: Lexicon = createLexicon(data.entries as Record<string, LexiconRecord
 
 /**
  * Replace the active lexicon with a larger dataset — the full
- * WordNet/Wiktionary set the core loads through the `lexicon` FFI (seam #9).
+ * WordNet 3.1 set the core serves through the `lexicon_dataset` FFI (seam #9).
  * Ignored when `entries` is empty, so a missing/absent core leaves the bundled
  * sample in place (e.g. the web preview).
  */

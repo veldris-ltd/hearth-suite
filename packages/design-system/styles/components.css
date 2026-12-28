@@ -93,9 +93,11 @@
   color: var(--hb-color-text);
   border-color: var(--hb-color-border);
 }
+/* A ghost button is text on whatever sits behind it, often the page background, where the
+   primary fill colour reaches only 4.3:1 in light. text-link meets AA on every surface. */
 .hb-btn--ghost {
   background: transparent;
-  color: var(--hb-color-primary);
+  color: var(--hb-color-text-link);
 }
 .hb-btn--danger {
   background: var(--hb-color-danger);
@@ -624,16 +626,14 @@
   font-size: 0.4em;
   letter-spacing: 0.13em;
   text-transform: uppercase;
+  /* Same gradient as .hb-pro-badge: white is AA from ember-600 to ember-700, in both themes. */
   color: #fff;
-  background: linear-gradient(135deg, var(--hb-ember-500), var(--hb-ember-700));
+  background: linear-gradient(135deg, var(--hb-ember-600), var(--hb-ember-700));
   padding: 0.42em 0.72em 0.38em;
   border-radius: 2em;
   vertical-align: 0.18em;
   line-height: 1;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
-}
-[data-theme="dark"] .hb-pro-pill {
-  color: #1a1410;
 }
 .hb-pro-badge {
   display: inline-flex;
@@ -643,27 +643,25 @@
   font-weight: var(--hb-weight-bold);
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  /* White on ember-600 to ember-700 is 4.95:1 to 7.3:1, AA along the whole gradient, in both
+     themes. The gradient started at ember-500 (3.6:1), and dark text in dark fell to 2.5:1. */
   color: #fff;
-  background: linear-gradient(130deg, var(--hb-ember-500), var(--hb-ember-700));
+  background: linear-gradient(130deg, var(--hb-ember-600), var(--hb-ember-700));
   padding: 3px 8px;
   border-radius: var(--hb-radius-pill);
   box-shadow: var(--hb-elev-1);
-}
-[data-theme="dark"] .hb-pro-badge {
-  color: #1a1410;
 }
 .hb-pro-badge svg {
   inline-size: 11px;
   block-size: 11px;
 }
+/* text-link meets AA on the page background in both themes (and follows the system theme,
+   which a [data-theme="dark"] override alone missed); ember-600 reached 4.3:1 there. */
 .hb-pro-badge--ghost {
   background: none;
-  color: var(--hb-ember-600);
+  color: var(--hb-color-text-link);
   border: var(--hb-stroke-base) solid var(--hb-ember-500);
   box-shadow: none;
-}
-[data-theme="dark"] .hb-pro-badge--ghost {
-  color: var(--hb-ember-400);
 }
 
 /* ---- Coming-soon affordance --------------------------------------------- */

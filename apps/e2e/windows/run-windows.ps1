@@ -60,6 +60,8 @@ foreach ($program in $watched) {
     -Direction Outbound -Program $program -RemoteAddress Internet -Action Block | Out-Null
 }
 auditpol /set /subcategory:$WfpConnection /success:enable /failure:enable | Out-Null
+# The DNS client log names the hosts behind any attempt (matched by process ID below).
+wevtutil sl Microsoft-Windows-DNS-Client/Operational /e:true | Out-Null
 $auditStart = Get-Date
 
 # ---- 3. Journeys ----------------------------------------------------------------
@@ -74,8 +76,100 @@ if (-not (Test-Path (Join-Path $driverDir "msedgedriver.exe"))) {
 }
 $edgeDriver = Join-Path $driverDir "msedgedriver.exe"
 
+# ---- 3a. Diagnostics: launch the app directly, without the driver ------------------------
+# msedgedriver hands WebView2 its debugging port through WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+# and waits for DevToolsActivePort. WebView2 ignores that variable when the app sets browser
+# arguments itself, so the app (test builds, `webdriver` feature, src-tauri/src/window.rs)
+# appends it when TAURI_WEBVIEW_AUTOMATION=true. These launches set both variables by hand and
+# show whether the port opens, whether the app stays up, and which processes WebView2 starts.
+# The app already passes the quiet switches below; the second launch passes them again, as a
+# control. Each launch counts the blocked connections in its own time window (zero egress).
+$diag = Join-Path $Out "diagnostics"
+New-Item -ItemType Directory -Force -Path $diag | Out-Null
+$appData = Join-Path $env:LOCALAPPDATA "io.veldris.hearthsuite"
+$quiet = "--disable-background-networking --disable-component-update --disable-domain-reliability " +
+  "--disable-sync --no-pings --disable-client-side-phishing-detection --disable-default-apps " +
+  "--no-first-run --metrics-recording-only"
+
+function Get-WebViewTree([int] $rootId) {
+  $all = @(Get-CimInstance Win32_Process)
+  $ids = [System.Collections.Generic.HashSet[int]]::new()
+  [void] $ids.Add($rootId)
+  do {
+    $added = $false
+    foreach ($proc in $all) {
+      if ($ids.Contains([int] $proc.ParentProcessId) -and $ids.Add([int] $proc.ProcessId)) { $added = $true }
+    }
+  } while ($added)
+  $all | Where-Object { $ids.Contains([int] $_.ProcessId) } |
+    Select-Object Name, ProcessId, ParentProcessId, CommandLine
+}
+
+function Invoke-DirectProbe([string] $name, [string] $browserArgs, [int] $port) {
+  Write-Step "Diagnostic launch '$name' (WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=$browserArgs)"
+  $report = [ordered]@{ name = $name; browser_args = $browserArgs }
+  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $browserArgs
+  $env:TAURI_WEBVIEW_AUTOMATION = "true"
+  $start = Get-Date
+  $proc = Start-Process $app.FullName -PassThru `
+    -RedirectStandardError (Join-Path $diag "$name-stderr.txt") `
+    -RedirectStandardOutput (Join-Path $diag "$name-stdout.txt")
+  Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, Env:TAURI_WEBVIEW_AUTOMATION
+  $version = $null
+  for ($i = 0; $i -lt 30 -and -not $version; $i++) {
+    Start-Sleep -Seconds 1
+    try { $version = Invoke-RestMethod "http://127.0.0.1:$port/json/version" -TimeoutSec 2 } catch { }
+  }
+  $report.debug_port_answered = [bool] $version
+  $report.browser = if ($version) { $version.Browser } else { $null }
+  $report.seconds_to_port = if ($version) { [int] ((Get-Date) - $start).TotalSeconds } else { $null }
+  if (-not $version) { Start-Sleep -Seconds 5 }
+  $proc.Refresh()
+  $report.app_alive = -not $proc.HasExited
+  $report.app_exit_code = if ($proc.HasExited) { $proc.ExitCode } else { $null }
+  $report.processes = @(Get-WebViewTree $proc.Id)
+  $report.devtools_active_port_files = @(Get-ChildItem $appData -Recurse -Filter DevToolsActivePort -ErrorAction SilentlyContinue |
+    ForEach-Object { @{ path = $_.FullName; content = (Get-Content $_.FullName -Raw) } })
+  $report.webview_data = @(Get-ChildItem $appData -Recurse -Depth 2 -ErrorAction SilentlyContinue |
+    ForEach-Object { $_.FullName.Substring($appData.Length) })
+  # Let background traffic show up for a further 20 seconds before closing.
+  Start-Sleep -Seconds 20
+  foreach ($p in @($report.processes | Sort-Object ProcessId -Descending)) {
+    Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+  }
+  Start-Sleep -Seconds 3
+  $report.blocked = @(Get-WinEvent -FilterHashtable @{ LogName = "Security"; Id = 5156, 5157; StartTime = $start } -ErrorAction SilentlyContinue |
+    ForEach-Object {
+      $x = [xml]$_.ToXml(); $data = @{}
+      foreach ($d in $x.Event.EventData.Data) { $data[$d.Name] = $d.'#text' }
+      [pscustomobject]@{ Time = $_.TimeCreated.ToString("o"); Event = $_.Id; Application = [IO.Path]::GetFileName($data.Application); Destination = $data.DestAddress; Port = $data.DestPort; Direction = $data.Direction }
+    } |
+    Where-Object { $_.Application -match '^(msedgewebview2|hearth-desktop)\.exe$' -and $_.Destination -notmatch '^(127\.|::1$|0\.0\.0\.0$|::$)' -and $_.Direction -match '14593|Outbound' })
+  $report.blocked_count = $report.blocked.Count
+  $report | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $diag "$name.json")
+  Write-Step ("  port answered: {0}; app alive: {1}; WebView2 processes: {2}; blocked connections: {3}" -f
+    $report.debug_port_answered, $report.app_alive, @($report.processes | Where-Object Name -eq "msedgewebview2.exe").Count, $report.blocked_count)
+  $report
+}
+
+try {
+  $probeDefault = Invoke-DirectProbe "port-only" "--remote-debugging-port=9222" 9222
+  $probeQuiet = Invoke-DirectProbe "port-and-quiet" "--remote-debugging-port=9223 $quiet" 9223
+  $results.diag_direct_port = "default args: $($probeDefault.debug_port_answered); quiet args: $($probeQuiet.debug_port_answered)"
+  $results.diag_blocked = "default args: $($probeDefault.blocked_count); quiet args: $($probeQuiet.blocked_count)"
+}
+catch {
+  $results.diag_direct_port = "probe error: $($_.Exception.Message)"
+}
+# The journeys start from a clean profile; the probes must not leave one behind.
+Remove-Item (Join-Path $env:APPDATA "Hearth"), $appData -Recurse -Force -ErrorAction SilentlyContinue
+
+# msedgedriver writes a verbose log through this wrapper (tauri-driver passes --port and --host).
+$wrapper = Join-Path $driverDir "msedgedriver-verbose.cmd"
+Set-Content -Path $wrapper -Encoding ascii -Value "@`"$edgeDriver`" %* --verbose --log-path=`"$(Join-Path $diag 'msedgedriver.log')`""
+
 $driverLog = Join-Path $Out "tauri-driver.log"
-$driver = Start-Process tauri-driver -ArgumentList @("--port", "4444", "--native-driver", "`"$edgeDriver`"") `
+$driver = Start-Process tauri-driver -ArgumentList @("--port", "4444", "--native-driver", "`"$wrapper`"") `
   -RedirectStandardError $driverLog -PassThru -WindowStyle Hidden
 Start-Sleep -Seconds 3
 try {
@@ -91,6 +185,8 @@ try {
 finally {
   Stop-Process -Id $driver.Id -Force -ErrorAction SilentlyContinue
   Get-Process msedgedriver -ErrorAction SilentlyContinue | Stop-Process -Force
+  # The app's event log records fixed events only (no content or key material).
+  Copy-Item (Join-Path $env:APPDATA "Hearth\logs") (Join-Path $diag "hearth-logs") -Recurse -ErrorAction SilentlyContinue
 }
 
 # ---- 4. Zero egress (journey f) ---------------------------------------------------
@@ -104,6 +200,7 @@ $attempts = Get-WinEvent -FilterHashtable @{ LogName = "Security"; Id = 5156, 51
     [pscustomobject]@{
       Time        = $_.TimeCreated
       Event       = $_.Id
+      ProcessId   = [int]$data.ProcessID
       Application = $data.Application
       Destination = $data.DestAddress
       Port        = $data.DestPort
@@ -117,6 +214,18 @@ $attempts = Get-WinEvent -FilterHashtable @{ LogName = "Security"; Id = 5156, 51
     ($_.Direction -match '14593|Outbound')
   }
 $attempts | ConvertTo-Json -Depth 3 | Set-Content (Join-Path $Out "egress-attempts.json")
+# The same attempts, grouped, in the job log: the artefact is not always reachable.
+@($attempts) | Group-Object Application, Destination, Port, Event | Sort-Object Count -Descending |
+  ForEach-Object { Write-Step ("  egress {0}x {1}" -f $_.Count, $_.Name) }
+# Host names those processes looked up (DNS client event 3006 records each query).
+$egressPids = @($attempts | ForEach-Object ProcessId | Sort-Object -Unique)
+if ($egressPids.Count -gt 0) {
+  Get-WinEvent -FilterHashtable @{ LogName = "Microsoft-Windows-DNS-Client/Operational"; Id = 3006; StartTime = $auditStart } -ErrorAction SilentlyContinue |
+    Where-Object { $egressPids -contains $_.ProcessId } |
+    ForEach-Object { ([xml]$_.ToXml()).Event.EventData.Data | Where-Object Name -eq "QueryName" | ForEach-Object '#text' } |
+    Group-Object | Sort-Object Count -Descending |
+    ForEach-Object { Write-Step ("  dns {0}x {1}" -f $_.Count, $_.Name) }
+}
 if (@($attempts).Count -eq 0) {
   $results.zero_egress = "PASS"
 } else {

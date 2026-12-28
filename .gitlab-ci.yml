@@ -127,6 +127,13 @@ a11y:
   needs: [test]
   script: ci/jobs/a11y.sh
 
+# Dependency review (P13.5), merge requests only; see ci/jobs/dependency-review.sh.
+dependency-review:
+  stage: test
+  script: ci/jobs/dependency-review.sh
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
 sast:
   stage: test
   needs: [lint]

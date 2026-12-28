@@ -13,6 +13,7 @@ mod ember;
 mod keystore;
 mod state;
 mod updater;
+mod window;
 
 use hearth_diagnostics::log::Event;
 use tauri::Manager;
@@ -86,6 +87,9 @@ pub fn run() {
                     });
                     state.apply_ember(setup);
                 })?;
+            // The main window is built here, not from tauri.conf.json, so it carries the
+            // shared WebView2 arguments (window.rs).
+            window::create_main(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -97,6 +101,7 @@ pub fn run() {
             diagnostics::export_diagnostics,
             updater::check_for_update,
             updater::install_update,
+            window::open_document_window,
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Hearth Suite desktop application");

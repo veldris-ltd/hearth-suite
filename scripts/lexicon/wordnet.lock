@@ -1,0 +1,14 @@
+# The WordNet 3.1 database the production lexicon is built from (P13.4).
+# scripts/lexicon/fetch_wordnet.sh downloads it, checks both hashes, and
+# build_wordnet.py converts it into crates/lexicon/data/wordnet-3.1.json.
+#
+# The npm package wordnet-db repackages Princeton's WordNet 3.1 dict files
+# unchanged (each data and index file carries the WordNet 3.1 licence
+# header); the package's own MIT licence covers only its packaging. The
+# data is used under the WordNet licence: crates/lexicon/data/LICENSE-WordNet-3.1.txt.
+name = "WordNet 3.1"
+licence = "WordNet"
+url = "https://registry.npmjs.org/wordnet-db/-/wordnet-db-3.1.14.tgz"
+integrity = "sha512-zVyFsvE+mq9MCmwXUWHIcpfbrHHClZWZiVOzKSxNJruIcFn2RbY55zkhiAMMxM8zCVSmtNiViq8FsAZSFpMYag=="
+sha256 = "9b93831ae01771d02f360c1ebf3fe415ed2426a31f2201cb0943025c7403e79a"
+dict = "package/dict"

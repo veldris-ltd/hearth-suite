@@ -76,6 +76,9 @@ zbus-secret-service-keyring-store = { version = "1.0.1", features = ["rt-async-i
 [features]
 # Production builds embed assets via Tauri's custom protocol.
 custom-protocol = ["tauri/custom-protocol"]
+# Test-channel builds only: lets tauri-driver hand WebView2 its debugging port
+# (src/window.rs). ci/desktop/package.sh enables it for the test channel only.
+webdriver = []
 
 [dev-dependencies]
 tempfile = "3.27.0"

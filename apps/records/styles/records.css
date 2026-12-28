@@ -701,7 +701,8 @@
   background: var(--hb-color-surface);
   color: var(--hb-color-text-muted);
   font-size: var(--hb-text-body-sm);
-  opacity: 0.72;
+  /* No opacity: dimming the whole block took the text to 3.4:1, under WCAG 2.1 AA. The dashed
+     border and the lock icon say it is locked. */
   user-select: none;
 }
 .hb-records__forge-lock {

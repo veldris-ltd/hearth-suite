@@ -159,20 +159,26 @@ fn call_json_in_process_dispatch() {
 
 /// Seam #9: the `lexicon_dataset` method string is wired and returns the offline
 /// dictionary the client hydrates from — a `{ word: record }` map carrying real
-/// definitions (the embedded CC0 sample here; the full dataset in production).
+/// definitions: the production WordNet 3.1 set (P13.4, AC-WRITER-5).
 #[test]
 fn lexicon_dataset_via_dispatch() {
     let (mut core, _dir) = open_core([8u8; 32], "x");
     let response = call_json(&mut core, r#"{"method":"lexicon_dataset","params":{}}"#);
-    assert!(response.contains("\"ok\""), "got: {response}");
+    let value: serde_json::Value = serde_json::from_str(&response).expect("JSON response");
+    let entries = value["ok"].as_object().expect("an entry map under ok");
     assert!(
-        response.contains("\"calm\""),
-        "dataset includes known words"
+        entries.len() > 80_000,
+        "the production set, got {}",
+        entries.len()
     );
+    let calm = &entries["calm"];
     assert!(
-        response.contains("peaceful"),
-        "entries carry definitions/synonyms"
+        calm["definitions"][0]
+            .as_str()
+            .is_some_and(|d| d.contains("self-possession")),
+        "entries carry WordNet definitions: {calm}"
     );
+    assert!(calm["synonyms"].as_array().is_some_and(|s| !s.is_empty()));
 }
 
 /// AC-FFI-1/2: the native C-ABI transport dispatches the facade.

@@ -2,9 +2,9 @@
 //
 // No DOM, no network, no I/O: a lexicon is just a function over an in-memory
 // entry map. `createLexicon(entries)` is the SEAM, the bundled sample data is
-// passed in by `index.ts`, and a future Rust `lexicon` core capability can back
-// the same shape over the full WordNet/Wiktionary dataset via FFI without any
-// surface change. Unit-tested with `node --test`.
+// passed in by `index.ts`, and the Rust `hearth-lexicon` core backs the same
+// shape over the production WordNet 3.1 dataset via the `lexicon_dataset` FFI.
+// Unit-tested with `node --test`.
 
 /** Normalise a query to a lookup key: lowercase, trimmed, letters/'/- only. */
 export function normalize(word) {

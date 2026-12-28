@@ -64,9 +64,12 @@ test("AC-LAUNCH-5: the marketing site uses the composite lockup", () => {
   if (present.length === 0) {
     return; // site excluded from this checkout (public export), nothing to enforce here
   }
-  const usesLockup = present.some((u) =>
-    readFileSync(u, "utf8").includes("Hearth Suite by Veldris Ltd."),
-  );
+  // Since P14.2 the footer inlines the design-system lockup SVG through the build directive
+  // <!-- @lockup -->; site/_tests/ac_site_2.test.mjs checks the built pages.
+  const usesLockup = present.some((u) => {
+    const text = readFileSync(u, "utf8");
+    return text.includes("Hearth Suite by Veldris Ltd.") || /<!--\s*@lockup\b/.test(text);
+  });
   assert.ok(
     usesLockup,
     "the marketing site must use the 'Hearth Suite by Veldris Ltd.' composite lockup",

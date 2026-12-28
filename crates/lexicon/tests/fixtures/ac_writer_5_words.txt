@@ -1,0 +1,23 @@
+# AC-WRITER-5: 20 words Define and Thesaurus must answer from the production
+# WordNet 3.1 set. Read by crates/lexicon/tests/ac_writer_5.rs and
+# packages/lexicon/tests/ac_writer_5.test.mjs. Each word has definitions and synonyms.
+calm
+warm
+home
+write
+run
+light
+happy
+bank
+quick
+bright
+house
+speak
+strong
+gentle
+travel
+honest
+silence
+brave
+letter
+begin

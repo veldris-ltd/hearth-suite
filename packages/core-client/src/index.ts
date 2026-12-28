@@ -361,9 +361,9 @@ export class HearthClient {
   // ---- lexicon (seam #9) ----------------------------------------------------
   /**
    * The full offline dictionary/thesaurus dataset (`{ word: record }`), loaded
-   * once so the client's Define/lookup surfaces use the production
-   * WordNet/Wiktionary set rather than the bundled CC0 sample. Fully local — the
-   * core reads it from on-device storage, never the network.
+   * once so the client's Define/lookup surfaces use the production WordNet 3.1
+   * set rather than the bundled CC0 sample. Fully local: the dataset is embedded
+   * in the core, never fetched from the network.
    */
   lexiconDataset(): Promise<Record<string, LexiconRecord>> {
     return this.transport.call("lexicon_dataset", {});

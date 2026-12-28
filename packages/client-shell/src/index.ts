@@ -396,7 +396,23 @@ export function mountWorkspace(
     }
   })();
 
-  const fail = (error: unknown): void => {
+  /**
+   * A fresh host for one navigation's view. Views load data before they render, so a slow
+   * navigation could finish after a later one and paint over it (the startup Mantel did,
+   * replacing Settings opened in the meantime). Each navigation renders into its own host;
+   * the next navigation detaches it, and a late render lands off-screen.
+   */
+  const viewHost = (): HTMLElement => {
+    const host = el("div", { class: "hb-chrome__view" });
+    content.replaceChildren(host);
+    return host;
+  };
+
+  /** Show an error, unless it belongs to a navigation the user has already left. */
+  const fail = (error: unknown, host?: HTMLElement): void => {
+    if (host && !host.isConnected) {
+      return;
+    }
     const message = error instanceof Error ? error.message : String(error);
     content.replaceChildren(el("p", { class: "hb-chrome__error", role: "alert" }, message));
   };
@@ -525,6 +541,7 @@ export function mountWorkspace(
   const showHome = async (): Promise<void> => {
     setActive("home");
     setCrumb("The Mantel");
+    const host = viewHost();
     try {
       const mantel = new Mantel(createClientSource(client), {
         onOpen: (target) => void open(target),
@@ -532,27 +549,31 @@ export function mountWorkspace(
         onNewBundle: () => void newBundle(),
         userName: options.userName,
       });
-      await mantel.mount(content);
+      await mantel.mount(host);
     } catch (error) {
-      fail(error);
+      fail(error, host);
     }
   };
 
   const open = async (target: OpenTarget): Promise<void> => {
     setActive(target.module);
     setCrumb(MODULE_TITLES[target.module]);
-    await mountModule(target.module, target.bundleId ?? "", target.itemId);
+    await mountModule(viewHost(), target.module, target.bundleId ?? "", target.itemId);
   };
 
   const create = async (module: ModuleId, opts?: CreateOptions): Promise<void> => {
+    const host = viewHost();
     try {
       const title = opts?.title ?? `New ${MODULE_TITLES[module]}`;
       const bundle = await client.createBundle({ title });
+      if (!host.isConnected) {
+        return; // the user moved on while the Bundle was created
+      }
       setActive(module);
       setCrumb(MODULE_TITLES[module]);
-      await mountModule(module, bundle.id, undefined, opts);
+      await mountModule(host, module, bundle.id, undefined, opts);
     } catch (error) {
-      fail(error);
+      fail(error, host);
     }
   };
 
@@ -568,6 +589,7 @@ export function mountWorkspace(
   const showBundles = async (): Promise<void> => {
     setActive("bundles");
     setCrumb("Bundles");
+    const host = viewHost();
     try {
       await new BundlesView(client, {
         onOpen: (bundleId) => void open({ module: "writer", bundleId }),
@@ -582,19 +604,20 @@ export function mountWorkspace(
             onScanKey: options.directory?.onScanKey,
             transparencyLog: options.directory?.transparencyLog,
           }).open(),
-      }).mount(content);
+      }).mount(host);
     } catch (error) {
-      fail(error);
+      fail(error, host);
     }
   };
 
   const showSettings = async (section?: SectionId): Promise<void> => {
     setActive("settings");
     setCrumb("Settings");
+    const host = viewHost();
     try {
-      await new SettingsView(client, options.settings, section).mount(content);
+      await new SettingsView(client, options.settings, section).mount(host);
     } catch (error) {
-      fail(error);
+      fail(error, host);
     }
   };
 
@@ -631,14 +654,16 @@ export function mountWorkspace(
   const showContacts = async (): Promise<void> => {
     setActive("contacts");
     setCrumb("Contacts");
+    const host = viewHost();
     try {
-      new ContactsView(prefStorage).mount(content);
+      new ContactsView(prefStorage).mount(host);
     } catch (error) {
-      fail(error);
+      fail(error, host);
     }
   };
 
   const mountModule = async (
+    host: HTMLElement,
     module: ModuleId,
     bundleId: string,
     itemId?: string,
@@ -715,7 +740,7 @@ export function mountWorkspace(
                 onScanKey: options.directory?.onScanKey,
                 transparencyLog: options.directory?.transparencyLog,
               }).open(),
-          }).mount(content);
+          }).mount(host);
           break;
         case "sheets":
           new Sheets(client, {
@@ -728,7 +753,7 @@ export function mountWorkspace(
             onAddToBundle,
             // Style sets persist in the vault (seam #6), not device-local storage.
             styleStorage: prefStorage,
-          }).mount(content);
+          }).mount(host);
           break;
         case "records":
           await new Records(client, {
@@ -744,7 +769,7 @@ export function mountWorkspace(
             // sets — so it travels with sync, not just device-local storage.
             layoutStorage: prefStorage,
             initialData: imported?.recordsData as never,
-          }).mount(content);
+          }).mount(host);
           break;
         case "calendar":
           // Birthdays/anniversaries from Contacts appear annually (AC-WKS-C4).
@@ -761,14 +786,14 @@ export function mountWorkspace(
             // Events / to-dos / named calendars persist in the vault (seam #6),
             // so they survive reopen and travel with sync (C6).
             stateStorage: prefStorage,
-          }).mount(content);
+          }).mount(host);
           break;
       }
       // First-time coach for this module (dismissed forever in one tap). The
       // dismiss flag persists in the vault (seam #6), so it travels with sync.
       showCoach(module, () => showHelp(module), prefStorage);
     } catch (error) {
-      fail(error);
+      fail(error, host);
     }
   };
 

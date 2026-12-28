@@ -355,6 +355,51 @@ test("ac_win_5: Seal, unseal and verify through the installed core", async () =>
   });
 });
 
+test("ac_writer_5: Writer's Define and Thesaurus answer from the production WordNet 3.1 set", async () => {
+  await withApp("writer-define", async (s) => {
+    // The core serves WordNet 3.1 through lexicon_dataset; the CC0 sample has
+    // no "ephemeral", so an answer here proves the client hydrated from it.
+    const entries = await s.core("lexicon_dataset");
+    assert.ok(Object.keys(entries).length > 80_000, "the core serves the production set");
+    await openFromRail(s, "New document");
+    const page = await s.find('[aria-label="Document"][contenteditable="true"]');
+    await page.click();
+    await page.type("ephemeral");
+    // The client loads the dataset after start-up; reopen Define until it answers.
+    let text = "";
+    await until(
+      async () => {
+        // Close any earlier card, then select the typed word the way a mouse
+        // drag does (the editor records the selection on mouseup).
+        await s.execute(
+          `document.querySelectorAll('.hb-define').forEach((card) => card.remove());
+           const page = arguments[0];
+           const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+           let node = walker.nextNode();
+           while (node && !node.textContent.includes("ephemeral")) node = walker.nextNode();
+           const start = node.textContent.indexOf("ephemeral");
+           const range = document.createRange();
+           range.setStart(node, start);
+           range.setEnd(node, start + "ephemeral".length);
+           const selection = getSelection();
+           selection.removeAllRanges();
+           selection.addRange(range);
+           page.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));`,
+          [page.ref()],
+        );
+        await s.clickButton("Tools");
+        await s.clickButton("Define / Thesaurus…");
+        text = await (await s.find('[aria-label="Dictionary"]')).text();
+        return !text.includes("No offline entry");
+      },
+      { what: "Define to answer from the hydrated lexicon", timeoutMs: 30_000, intervalMs: 500 },
+    );
+    assert.match(text, /Lasting a very short time\./);
+    assert.match(text, /short-lived/, "Thesaurus offers WordNet synonyms");
+    await shot(s, "writer-define");
+  });
+});
+
 test("ac_win_7: Help offers About with build details and Export diagnostics", async () => {
   await withApp("help-about", async (s) => {
     await dismissCoach(s);
@@ -369,8 +414,16 @@ test("ac_win_7: Help offers About with build details and Export diagnostics", as
     );
     await shot(s, "help-support");
     await s.clickButton("About Hearth Suite");
-    const facts = await s.find('dl[aria-label="Build details"]');
-    const text = await facts.text();
+    // The list is re-rendered when the native about_info call answers, which can leave a
+    // found element stale: find and read it again until the last row is in.
+    const text = await until(
+      async () => {
+        const facts = await s.find('dl[aria-label="Build details"]');
+        const value = await facts.text();
+        return /Model hash/.test(value) ? value : null;
+      },
+      { what: "About build details", timeoutMs: 20_000 },
+    );
     for (const label of [
       "Version",
       "Commit",

@@ -4,7 +4,7 @@ flowchart TB
     admin["Veldris Operator (admin console)"]:::actor
     contrib["OSS Contributor"]:::actor
     hearth["Hearth Suite\nOpen-source, offline-first productivity suite\n(PQ-encrypted, on-device AI)"]:::system
-    models["Open model weights\n(Phi-3/4, Nemotron) - HF / mirror"]:::external
+    models["Open model weights\n(Phi-3-mini Q4, pinned source)"]:::external
     sync["Optional sync target\n(self-host / WebDAV / Veldris relay)"]:::external
     update["Update / release channel\n(signed artifacts)"]:::external
     vox["Vox Messenger (optional)\nsealed document share"]:::external
@@ -13,7 +13,7 @@ flowchart TB
     user -->|"creates, edits, seals documents (local)"| hearth
     admin -->|"manages relay, releases, telemetry opt-in"| hearth
     contrib -->|"PRs, builds"| repo
-    hearth -->|"one-time weight download (optional)"| models
+    hearth -->|"fetched once by CI, bundled in the installer"| models
     hearth -->|"encrypted blobs (opt-in)"| sync
     hearth -->|"checks signed updates"| update
     hearth -->|"hand off sealed Bundle (opt-in)"| vox

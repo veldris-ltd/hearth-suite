@@ -16,7 +16,24 @@ use hearth_ember_bridge::{select_tier, HardwareProfile};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
+use crate::ember::EmberSetup;
 use crate::state::AppState;
+
+/// The model Ember verified and loaded, or `NotInstalled` while it is loading,
+/// missing, damaged or held back for lack of memory.
+pub fn model_status(setup: &EmberSetup) -> ModelStatus {
+    match (
+        setup.status.state.as_str(),
+        &setup.model_file,
+        &setup.status.sha256,
+    ) {
+        ("ready", Some(file), Some(sha256)) => ModelStatus::Verified {
+            file: file.clone(),
+            sha256: sha256.clone(),
+        },
+        _ => ModelStatus::NotInstalled,
+    }
+}
 
 /// What this build and machine are, for About and `manifest.json`.
 pub fn gather(app: &AppHandle) -> DiagnosticsInfo {
@@ -43,11 +60,10 @@ pub fn gather(app: &AppHandle) -> DiagnosticsInfo {
         ember: EmberInfo {
             tier: tier.id().to_owned(),
             tier_name: tier.name().to_owned(),
-            // PRODUCTION REPLACEMENT NEEDED: no GGUF backend is wired yet
-            // (backend.rs is the unconfigured seam), so no model is ever
-            // installed. When the bundled-model backend lands it reports
-            // `ModelStatus::Verified` with the hash it checked on load.
-            model: ModelStatus::NotInstalled,
+            // The bundled model as Ember verified it on load (P13.2).
+            model: app
+                .try_state::<AppState>()
+                .map_or(ModelStatus::NotInstalled, |state| state.ember_model()),
         },
     }
 }
@@ -120,4 +136,61 @@ fn now_unix_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use hearth_ffi::dto::EmberStatusDto;
+
+    use super::*;
+    use crate::backend::UnconfiguredBackend;
+
+    fn setup(state: &str, file: Option<&str>, sha256: Option<&str>) -> EmberSetup {
+        EmberSetup {
+            backend: Arc::new(UnconfiguredBackend::loading()),
+            status: EmberStatusDto {
+                state: state.to_owned(),
+                message: None,
+                model: Some("Phi-3-mini-4k-instruct Q4".to_owned()),
+                sha256: sha256.map(str::to_owned),
+            },
+            model_file: file.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn a_loaded_model_is_reported_with_its_file_and_hash() {
+        let sha = "8a83c7fb9049a9b2e92266fa7ad04933bb53aa1e85136b7b30f1b8000ff2edef";
+        match model_status(&setup(
+            "ready",
+            Some("Phi-3-mini-4k-instruct-q4.gguf"),
+            Some(sha),
+        )) {
+            ModelStatus::Verified { file, sha256 } => {
+                assert_eq!(file, "Phi-3-mini-4k-instruct-q4.gguf");
+                assert_eq!(sha256, sha);
+            }
+            ModelStatus::NotInstalled => panic!("a ready model must be reported as verified"),
+        }
+    }
+
+    #[test]
+    fn a_model_that_is_not_ready_is_not_reported_as_installed() {
+        for state in ["loading", "not_installed", "damaged", "insufficient_memory"] {
+            assert!(
+                matches!(
+                    model_status(&setup(state, None, None)),
+                    ModelStatus::NotInstalled
+                ),
+                "{state}"
+            );
+        }
+        // Ready without a verified file and hash is not enough.
+        assert!(matches!(
+            model_status(&setup("ready", None, Some("ab"))),
+            ModelStatus::NotInstalled
+        ));
+    }
 }

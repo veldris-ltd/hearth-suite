@@ -187,6 +187,15 @@ impl AppState {
         Ok(())
     }
 
+    /// Ember's state as Help > About and diagnostics report it (AC-WIN-7).
+    pub fn ember_model(&self) -> hearth_diagnostics::ModelStatus {
+        self.ember
+            .lock()
+            .map_or(hearth_diagnostics::ModelStatus::NotInstalled, |setup| {
+                crate::diagnostics::model_status(&setup)
+            })
+    }
+
     /// Hand Ember's backend and status to the core, and keep them for a later
     /// restore (P13.2).
     pub fn apply_ember(&self, setup: EmberSetup) {
