@@ -212,7 +212,8 @@ jobs:
   # ---- Stage 5: build matrix (Win/macOS/Linux/iOS/Android) -------------------
   build:
     name: build (${{ matrix.platform }})
-    needs: audit
+    needs:
+      - audit
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
     strategy:
@@ -235,23 +236,40 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
             libgtk-3-dev patchelf imagemagick
-      - name: Build desktop installers (Tauri)
+      # Compiled before any secret is in reach: no build script or package can read one.
+      - name: Compile the desktop app
+        if: matrix.kind == 'desktop'
+        run: ci/desktop/package.sh ${{ matrix.platform }} compile
+      - name: Sign in to Azure Artifact Signing
+        if: matrix.platform == 'windows' && vars.AZURE_SIGNING_ACCOUNT != ''
+        shell: pwsh
+        run: ci/desktop/windows-signing-setup.ps1
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+      # Makes the installers, signs what it has credentials for and verifies the result
+      # (AC-DESK-4, AC-DESK-5). When beta or stable is published, anything unsigned fails.
+      - name: Make and sign the installers (Tauri)
         if: matrix.kind == 'desktop'
         env:
+          HEARTH_SIGNING_REQUIRED: ${{ github.ref == 'refs/heads/main' && (contains(vars.RELEASE_TARGETS, 'beta') || contains(vars.RELEASE_TARGETS, 'stable')) }}
+          HEARTH_MSI_OFFLINE_WEBVIEW: "1"
+          HEARTH_WIN_SIGN_MODE: ${{ matrix.platform == 'windows' && vars.AZURE_SIGNING_ACCOUNT != '' && 'production' || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-          # P13.2: set HEARTH_BUNDLE_MODEL: "1" here once ADR-HS-009 and the
+          APPLE_CERTIFICATE: ${{ matrix.platform == 'macos' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ matrix.platform == 'macos' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_SIGNING_IDENTITY: ${{ matrix.platform == 'macos' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          APPLE_ID: ${{ matrix.platform == 'macos' && secrets.APPLE_ID || '' }}
+          APPLE_PASSWORD: ${{ matrix.platform == 'macos' && secrets.APPLE_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ matrix.platform == 'macos' && secrets.APPLE_TEAM_ID || '' }}
+          # P13.2: set HEARTH_BUNDLE_MODEL: "1" on the compile step once ADR-HS-009 and the
           # 2.4 GB installer increase are approved. Until then release builds
           # ship models.lock only and Ember reports "not installed".
-        run: ci/desktop/package.sh ${{ matrix.platform }}
+        run: ci/desktop/package.sh ${{ matrix.platform }} bundle
       - name: Build mobile core + web layer
         if: matrix.kind == 'mobile'
         run: ci/jobs/mobile-core.sh ${{ matrix.platform }}
@@ -288,6 +306,7 @@ jobs:
         env:
           HEARTH_RELEASE_ROLE_SEED: ${{ secrets.HEARTH_RELEASE_ROLE_SEED }}
           HEARTH_ROOT_KEY_ID: ${{ vars.HEARTH_ROOT_KEY_ID }}
+          HEARTH_SIGNING_REQUIRED: ${{ contains(vars.RELEASE_TARGETS, 'beta') || contains(vars.RELEASE_TARGETS, 'stable') }}
       # Artifact attestations need a public repository or a plan that supports
       # them on private ones. Set the repository variable ATTESTATIONS_ENABLED=true
       # once available; Sigstore signatures and TUF metadata are produced either way.
@@ -332,7 +351,7 @@ jobs:
   publish-beta:
     name: publish beta
     needs: sign
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(vars.RELEASE_TARGETS, 'beta')
     runs-on: ubuntu-latest
     environment: beta
     steps:
@@ -349,11 +368,11 @@ jobs:
   publish-stable:
     name: publish stable
     needs: publish-beta
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(vars.RELEASE_TARGETS, 'stable')
     runs-on: ubuntu-latest
     # Intended maintainer gate: required reviewers on the `production` environment. They need
     # GitHub Enterprise on a private repository, so until then this job runs straight after
-    # publish-beta whenever RELEASE_SERVICE_URL is set (launch readiness L-14a).
+    # publish-beta whenever RELEASE_TARGETS lists stable (launch readiness L-14a).
     environment: production
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

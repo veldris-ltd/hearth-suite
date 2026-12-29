@@ -21,9 +21,26 @@ done
 # scripts/version.mjs), the same number package.sh baked in as the rollback floor.
 HEARTH_RELEASE_VERSION="${HEARTH_RELEASE_VERSION:-$(node scripts/version.mjs tuf)}" \
   ./ci/tuf/generate-metadata.sh "$dir"
+# AC-CI-3, AC-DESK-6: every artifact must carry a signature that verifies as this pipeline's.
+if [ "$(ci_platform)" = "gitlab" ]; then
+  identity="https://${CI_CONFIG_REF_URI:-}"; issuer="${CI_SERVER_URL:-}"
+else
+  identity="https://github.com/${GITHUB_WORKFLOW_REF:-}"; issuer="https://token.actions.githubusercontent.com"
+fi
 rc=0
 for f in "${files[@]}"; do
-  case "$f" in *.sha256|*.sig|*.pem|*tuf*|*.json) continue ;; esac
-  [ -f "$f.cosign.sig" ] || { ci_error "unsigned artifact: $f"; rc=1; }
+  case "$f" in *.sha256|*.sig|*.pem|*.json) continue ;; esac
+  if [ ! -f "$f.cosign.sig" ] || [ ! -f "$f.cosign.pem" ]; then
+    ci_error "unsigned artifact: $f"; rc=1
+  elif ! cosign verify-blob --signature "$f.cosign.sig" --certificate "$f.cosign.pem" \
+    --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$f"; then
+    ci_error "signature does not verify: $f"; rc=1
+  fi
+  # A signed release also needs Tauri's updater signature, under its own name.
+  if [ "${HEARTH_SIGNING_REQUIRED:-false}" = "true" ]; then
+    case "$f" in *.msi|*.exe|*.AppImage|*.app.tar.gz)
+      [ -f "$f.sig" ] || { ci_error "no updater signature: $f"; rc=1; } ;;
+    esac
+  fi
 done
 exit $rc

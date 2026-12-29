@@ -28,7 +28,7 @@ while IFS= read -r sha; do
   checked=$((checked + 1))
   author="$(git log -1 --format='%ae' "$sha" | tr '[:upper:]' '[:lower:]')"
   signoffs="$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "$sha" | tr '[:upper:]' '[:lower:]')"
-  if ! printf '%s\n' "$signoffs" | grep -qF "<$author>"; then
+  if ! grep -qF "<$author>" <<<"$signoffs"; then
     failed=$((failed + 1))
     ci_error "commit $(git log -1 --format='%h %s' "$sha") has no Signed-off-by for its author <$author>"
   fi

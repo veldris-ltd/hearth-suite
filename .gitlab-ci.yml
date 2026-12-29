@@ -32,7 +32,7 @@ stages:
   - publish
 
 variables:
-  CI_IMAGE: $CI_REGISTRY_IMAGE/ci:2026-10-1
+  CI_IMAGE: $CI_REGISTRY_IMAGE/ci:2026-12-1
   CARGO_HOME: $CI_PROJECT_DIR/.cargo-home
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: "1"
@@ -292,9 +292,12 @@ sign:
     expire_in: 90 days
 
 # ---- Stage: publish --------------------------------------------------------------
+# GitHub Actions is the release authority for v1.0 (ADR-HS-006): these stay off here unless
+# HEARTH_RELEASE_PUBLISH is "true".
 publish-beta:
   stage: publish
-  extends: .on-main-push
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push" && $HEARTH_RELEASE_PUBLISH == "true"
   needs: [sign]
   environment: { name: beta }
   resource_group: release
@@ -307,7 +310,7 @@ publish-stable:
   resource_group: release
   script: ci/jobs/release-publish.sh stable artifacts
   rules:
-    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push"
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE == "push" && $HEARTH_RELEASE_PUBLISH == "true"
       when: manual
 
 deploy-staging:

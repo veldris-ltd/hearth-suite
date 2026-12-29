@@ -12,6 +12,7 @@ export default tseslint.config(
       "**/build/**",
       "**/node_modules/**",
       "**/*.d.ts",
+      ".cache/**", // downloads unpacked by scripts/lexicon/fetch_wordnet.sh
       "target/**",
       "crates/**",
       "docs/**",

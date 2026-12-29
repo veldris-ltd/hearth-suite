@@ -23,11 +23,11 @@ FROM node:${NODE_VERSION}-bookworm-slim AS node
 FROM rust:${RUST_VERSION}-bookworm
 
 # System packages: git/ssh/rsync for publishing, python3 for the export tool,
-# WebKitGTK and friends for the Linux Tauri desktop build.
+# WebKitGTK and friends for the Linux Tauri desktop build, Chromium for the site checks.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git openssh-client rsync python3 python3-pip python3-venv \
-      libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libgtk-3-dev patchelf imagemagick \
+      chromium libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libgtk-3-dev patchelf imagemagick \
  && rm -rf /var/lib/apt/lists/*
 
 # Node.js + pnpm (version from package.json "packageManager").

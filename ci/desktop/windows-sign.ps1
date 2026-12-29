@@ -6,8 +6,11 @@
 #   HEARTH_WIN_SIGN_MODE=test        sign with the Veldris test certificate:
 #     HEARTH_WIN_TEST_PFX_B64        base64 of the .pfx from windows-test-cert.ps1
 #     HEARTH_WIN_TEST_PFX_PASSWORD   its export password
-#   HEARTH_WIN_SIGN_MODE=production  reserved for P15.2 (Azure Trusted Signing or an
-#                                    HSM-held certificate); fails until then.
+#   HEARTH_WIN_SIGN_MODE=production  sign as Veldris Ltd through Azure Artifact Signing
+#                                    (P15.2, ADR-HS-010). There is no key to export: the
+#                                    job's own identity asks the service to sign.
+#     HEARTH_WIN_SIGN_DLIB           \ both set by windows-signing-setup.ps1
+#     HEARTH_WIN_SIGN_METADATA       /
 #
 # Usage: windows-sign.ps1 <file>
 param(
@@ -46,7 +49,21 @@ switch ($env:HEARTH_WIN_SIGN_MODE) {
     }
   }
   "production" {
-    throw "Production signing is not configured yet (P15.2)"
+    foreach ($name in "HEARTH_WIN_SIGN_DLIB", "HEARTH_WIN_SIGN_METADATA") {
+      $path = [Environment]::GetEnvironmentVariable($name)
+      if (-not $path -or -not (Test-Path $path)) {
+        throw "$name does not name a file; run windows-signing-setup.ps1 first"
+      }
+    }
+    # The certificates live for three days, so the timestamp is what keeps a signature valid.
+    # The service is remote: try three times before failing the build.
+    for ($attempt = 1; ; $attempt++) {
+      & (Find-SignTool) sign /fd sha256 /tr "http://timestamp.acs.microsoft.com" /td sha256 `
+        /dlib $env:HEARTH_WIN_SIGN_DLIB /dmdf $env:HEARTH_WIN_SIGN_METADATA /d "Hearth Suite" $File
+      if ($LASTEXITCODE -eq 0) { break }
+      if ($attempt -eq 3) { throw "signtool failed with exit code $LASTEXITCODE for $File" }
+      Start-Sleep -Seconds (10 * $attempt)
+    }
   }
   default {
     throw "HEARTH_WIN_SIGN_MODE must be 'test' or 'production', got '$($env:HEARTH_WIN_SIGN_MODE)'"

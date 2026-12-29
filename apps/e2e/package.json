@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "e2e": "node --test tests/journey.test.mjs tests/no-telemetry.test.mjs tests/brand.test.mjs tests/a11y.test.mjs",
+    "e2e": "node --test tests/*.test.mjs",
     "a11y:axe": "node axe-ci.mjs",
     "e2e:desktop": "node --test windows/journeys.test.mjs"
   },
