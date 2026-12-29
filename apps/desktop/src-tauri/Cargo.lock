@@ -2112,7 +2112,6 @@ name = "hearth-desktop"
 version = "1.0.0"
 dependencies = [
  "apple-native-keyring-store",
- "base64 0.22.1",
  "dirs 5.0.1",
  "futures",
  "hearth-custody",
@@ -2121,7 +2120,6 @@ dependencies = [
  "hearth-ffi",
  "hearth-key-manager",
  "hearth-release",
- "hearth-seal",
  "keyring-core",
  "reqwest 0.12.28",
  "rfd",

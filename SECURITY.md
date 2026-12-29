@@ -58,7 +58,8 @@ self-hostable, and zero-knowledge. The core guarantees:
   dependency; this is enforced by a zero-egress test in CI.
 - **Data at rest is encrypted** in the vault; tampering is detected by AEAD.
 - **Updates are verified before install** against pinned post-quantum signing
-  roots (signature + hash), and release builds are reproducible.
+  roots (signature + hash), and the Linux installers are
+  reproducible.
 - **Operators run under least privilege** with an append-only, tamper-evident
   audit log and hardware-backed (WebAuthn) authentication.
 

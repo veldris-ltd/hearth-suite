@@ -47,6 +47,13 @@ Run locally with `just coverage`.
 
 ## Reproducible build (AC-CI-4)
 
-The `reproducible-build` job builds `hearth-ffi` twice under a pinned
-`SOURCE_DATE_EPOCH` + path remapping and asserts the output hashes match,
-verifying release artifacts are bit-for-bit reproducible.
+The `reproducible-build` job builds `hearth-ffi` from two copies of the commit in differently named
+directories and compares them. The `rebuild` job (AC-CI-9) builds the Linux installers again on a
+second machine (`docs/contributing/reproducible-builds.md`).
+
+## Releases (AC-LAUNCH-7, AC-LAUNCH-8)
+
+`ci/tests/ac_launch_7.test.mjs` publishes to a local repository: a version tag lands on the matching
+snapshot and never moves. `ci/tests/ac_launch_8.test.mjs` runs the release job against a stand-in for
+GitHub: every file is present, checksums match, and a bad upload stays a draft. That the public tree
+builds and tests alone is shown by hearth-suite's own pipeline after each export.

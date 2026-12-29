@@ -91,12 +91,14 @@ test("ac_win_3: test signing goes through windows-sign.ps1", () => {
 const files = [
   "Hearth Suite_1.0.0-beta.42_x64-setup.exe",
   "Hearth Suite_1.0.0-beta.42_x64-setup.exe.sig",
+  "Hearth Suite_1.0.0-beta.42_x64-offline_en-US.msi",
+  "Hearth Suite_1.0.0-beta.42_x64-offline_en-US.msi.sig",
   "Hearth Suite_1.0.0-beta.42_x64_en-US.msi",
   "Hearth Suite_1.0.0-beta.42_x64_en-US.msi.sig",
   "targets.json",
 ];
 
-test("ac_win_4: the Windows manifest entry is the MSI the TUF metadata signs", () => {
+test("ac_win_4: each Windows install is offered its own small installer, never the offline MSI", () => {
   const manifest = buildManifest({
     files,
     readSig: (name) => `sig-of ${name}\n`,
@@ -113,6 +115,14 @@ test("ac_win_4: the Windows manifest entry is the MSI the TUF metadata signs", (
       "windows-x86_64": {
         signature: "sig-of Hearth Suite_1.0.0-beta.42_x64_en-US.msi",
         url: "https://feed.example/hearth/beta/Hearth%20Suite_1.0.0-beta.42_x64_en-US.msi",
+      },
+      "windows-x86_64-msi": {
+        signature: "sig-of Hearth Suite_1.0.0-beta.42_x64_en-US.msi",
+        url: "https://feed.example/hearth/beta/Hearth%20Suite_1.0.0-beta.42_x64_en-US.msi",
+      },
+      "windows-x86_64-nsis": {
+        signature: "sig-of Hearth Suite_1.0.0-beta.42_x64-setup.exe",
+        url: "https://feed.example/hearth/beta/Hearth%20Suite_1.0.0-beta.42_x64-setup.exe",
       },
     },
   });

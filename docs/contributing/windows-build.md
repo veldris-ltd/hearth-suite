@@ -91,7 +91,7 @@ problem.
 1. Copy the `.msi` to the VM and disconnect the VM's network adapter.
 2. Install silently from an administrator PowerShell:
    ```powershell
-   msiexec /i "Hearth Suite_<version>_x64_en-US.msi" /qn /l*v install.log
+   msiexec /i "Hearth-Suite_<version>_x64_en-US.msi" /qn /l*v install.log
    ```
 3. Start Hearth Suite from the Start menu.
 4. Complete onboarding. Confirm the 24 recovery words are shown.
@@ -143,14 +143,29 @@ every secret from a file or a prompt, so no secret reaches the shell history. Ke
 `~/.hearth-keys` in an encrypted location (KeePass attachment or OpenBao) and delete the working
 copies afterwards. These keys are for the beta channel only and are never used for stable.
 
-Create the key directory and the beta TUF role seed (Git Bash or Linux):
+Create the key directory, a seed for each metadata role and the channel's root file (Git Bash or
+Linux). Beta has one root key; move `beta-root.seed` offline when you are done, because CI never
+needs it:
 
 ```bash
-mkdir -p "$HOME/.hearth-keys" && chmod 700 "$HOME/.hearth-keys"
-head -c 32 /dev/urandom | base64 > "$HOME/.hearth-keys/beta-tuf-seed.b64"
-HEARTH_RELEASE_ROLE_SEED="$(cat "$HOME/.hearth-keys/beta-tuf-seed.b64")" \
-  cargo run -q -p hearth-release --bin hearth-tuf-sign -- pubkey > "$HOME/.hearth-keys/beta-tuf.pub"
+umask 077; mkdir -p "$HOME/.hearth-keys"; K="$HOME/.hearth-keys"
+cargo build -q --release --locked -p hearth-release --bin hearth-tuf-sign
+tuf() { ./target/release/hearth-tuf-sign "$@"; }
+for role in root targets snapshot timestamp; do
+  head -c 32 /dev/urandom | base64 > "$K/beta-$role.seed"
+  HEARTH_RELEASE_ROLE_SEED="$(cat "$K/beta-$role.seed")" tuf pubkey > "$K/beta-$role.pub"
+done
+mkdir -p ci/tuf/root/beta
+tuf root-new --out ci/tuf/root/beta/1.root.json --version 1 --root "root-1=$K/beta-root.pub" \
+  --targets "hearth-beta=$K/beta-targets.pub" --snapshot "snapshot=$K/beta-snapshot.pub" \
+  --timestamp "timestamp=$K/beta-timestamp.pub"
+HEARTH_RELEASE_ROLE_SEED="$(cat "$K/beta-root.seed")" \
+  tuf root-sign --file ci/tuf/root/beta/1.root.json --keyid root-1
+tuf pins --file ci/tuf/root/beta/1.root.json | tee "$K/beta-pins.txt"
 ```
+
+If you made a beta seed before this step existed, copy it to `beta-targets.seed` first and make only
+its `.pub` again, so that builds which pin it can still update. Commit `1.root.json`; it is public.
 
 Create the beta updater key pair. Tauri prompts for a password:
 
@@ -182,30 +197,40 @@ ssh-keygen -lf "$HOME/.hearth-keys/beta-feed.known_hosts"
 ```
 
 Load everything into the `beta` environment with the GitHub CLI, signed in as a repository admin.
-Replace every placeholder in angle brackets first. `FEED_PATH` is the subdomain's document root
-relative to the SSH user's home directory, as Plesk shows it:
+Replace every placeholder in angle brackets first. `FEED_PATH` is the channel's
+directory (`beta` in the subdomain's document root) relative to the SSH user's home directory, or `.`
+when the key is held to that directory with `rrsync`. `HEARTH_UPDATE_URL` leaves the channel out:
 
 ```bash
 R=<owner>/<repository>
 K="$HOME/.hearth-keys"
-gh secret set HEARTH_RELEASE_ROLE_SEED --env beta --repo "$R" < "$K/beta-tuf-seed.b64"
+gh secret set HEARTH_RELEASE_ROLE_SEED --env beta --repo "$R" < "$K/beta-targets.seed"
+gh secret set HEARTH_SNAPSHOT_SEED --env beta --repo "$R" < "$K/beta-snapshot.seed"
+gh secret set HEARTH_TIMESTAMP_SEED --env beta --repo "$R" < "$K/beta-timestamp.seed"
 gh secret set TAURI_SIGNING_PRIVATE_KEY --env beta --repo "$R" < "$K/beta-updater.key"
 gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --env beta --repo "$R"
 base64 -w0 "$K/hearth-test-signing.pfx" | gh secret set HEARTH_WIN_TEST_PFX_B64 --env beta --repo "$R"
 gh secret set HEARTH_WIN_TEST_PFX_PASSWORD --env beta --repo "$R"
 gh secret set FEED_SSH_KEY --env beta --repo "$R" < "$K/beta-feed"
-gh variable set HEARTH_BETA_ROOT_KEY_ID --env beta --repo "$R" --body hearth-beta
-gh variable set HEARTH_BETA_ROOT_PUBKEY_B64 --env beta --repo "$R" < "$K/beta-tuf.pub"
-gh variable set HEARTH_BETA_UPDATER_PUBKEY --env beta --repo "$R" < "$K/beta-updater.key.pub"
+gh variable set HEARTH_ROOT_KEY_ID --env beta --repo "$R" \
+  --body "$(sed -n 's/^HEARTH_ROOT_KEY_ID=//p' "$K/beta-pins.txt")"
+gh variable set HEARTH_ROOT_PUBKEY_B64 --env beta --repo "$R" \
+  --body "$(sed -n 's/^HEARTH_ROOT_PUBKEY_B64=//p' "$K/beta-pins.txt")"
+gh variable set HEARTH_UPDATER_PUBKEY --env beta --repo "$R" < "$K/beta-updater.key.pub"
 gh variable set FEED_KNOWN_HOSTS --env beta --repo "$R" < "$K/beta-feed.known_hosts"
-gh variable set HEARTH_FEED_URL --env beta --repo "$R" --body "https://<feed-domain>"
+gh variable set HEARTH_UPDATE_URL --env beta --repo "$R" --body "https://<feed-domain>"
 gh variable set FEED_HOST --env beta --repo "$R" --body "<feed-ssh-host>"
 gh variable set FEED_USER --env beta --repo "$R" --body "<feed-ssh-user>"
-gh variable set FEED_PATH --env beta --repo "$R" --body "<feed-document-root>"
+gh variable set FEED_PATH --env beta --repo "$R" --body "<channel-directory>"
 ```
 
 The two `PASSWORD` commands prompt for the value. Then run the `windows-test` workflow with channel
 `beta`, and with `publish` ticked to upload to the feed.
+
+The feed's timestamp lasts one day. After the first upload, add `beta` to the repository variable
+`UPDATE_FEEDS`, and the `update-feed` workflow signs it again every eight hours and checks the live
+feed. If no build is published for 90 days, run that workflow with `renew` set to the channel, then
+once more without it.
 
 ## 8. Automated journeys (AC-WIN-5)
 

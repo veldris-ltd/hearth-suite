@@ -17,6 +17,13 @@ flowchart TB
         ident["Key Directory"]
         obj[("Encrypted Object Store")]
     end
+    subgraph tb_release["Trust Boundary: Release pipeline (Veldris)"]
+        root["Root keys (offline)"]
+        app["hearth-app CI: checks, exports, tags"]
+        ci["hearth-suite CI: builds, signs (targets, snapshot, timestamp keys)"]
+        ghrel["GitHub Release (public)"]
+    end
+    feed[("Update feed (untrusted static host)")]
     user -->|local input| ui
     ui --> core
     core --> vault
@@ -28,4 +35,9 @@ flowchart TB
     core -->|fetch public keys| tls
     tls --> ident
     relay --> obj
+    root -->|signed root file, public| app
+    app -->|signed snapshot or version tag, deploy key| ci
+    ci -->|installers, checksums, SBOMs, attestations| ghrel
+    ci -->|signed installers and metadata| feed
+    feed -->|verified from pinned root keys| core
     classDef actor fill:#08427B,color:#fff

@@ -1,36 +1,42 @@
 #!/usr/bin/env bash
-# Generate TUF-style release metadata for the artifacts in a directory.
+# Sign targets.json, the list of released files, for the artifacts in a directory (AC-CI-3,
+# AC-REL-6, ADR-HS-010). The channel's committed root files go beside it. snapshot.json and
+# timestamp.json are signed later, at publishing (ci/jobs/feed-publish.sh).
 #
-# When the release role seed is provisioned (HEARTH_RELEASE_ROLE_SEED, base64 of
-# 32 bytes, held as a CI secret), this produces SIGNED `targets` metadata via the
-# `hearth-tuf-sign` tool, which signs with the ML-DSA-65 role key through
-# hearth-seal. release-service and the desktop client verify that signature
-# against their pinned roots before trusting an update (AC-CI-3 / AC-REL-1..3,
-# diagram 06d).
-#
-# Without a seed (local builds and forks that hold no key), it emits the unsigned
-# metadata shell and warns: the service and clients then correctly REFUSE it.
-#
-# Env (when signing):
-#   HEARTH_RELEASE_ROLE_SEED  base64 of the 32-byte role seed (required to sign)
-#   HEARTH_ROOT_KEY_ID        key id to stamp (default: hearth-release)
-#   HEARTH_RELEASE_VERSION    monotonic metadata version: `node scripts/version.mjs tuf`
-#                             (default: 1)
+#   HEARTH_RELEASE_ROLE_SEED  base64 of the channel's 32-byte targets seed. Without it (local
+#                             builds, forks, nothing released) an unsigned list is written, which
+#                             every client refuses.
+#   HEARTH_UPDATE_CHANNEL     beta | stable
+#   HEARTH_RELEASE_VERSION    `node scripts/version.mjs tuf` (default: 1)
+#   HEARTH_ROOT_KEY_ID, HEARTH_ROOT_PUBKEY_B64  the pins the app was built with, when set: they
+#                             must be those of the committed root
+#   HEARTH_TUF_ROOT_DIR       where the root files are (default: ci/tuf/root)
 #
 # Usage: generate-metadata.sh <artifact-dir>
-set -euo pipefail
+# shellcheck source=ci/lib.sh
+source "$(dirname "$0")/../lib.sh"
 
 dir="${1:?usage: generate-metadata.sh <artifact-dir>}"
 out="$dir/targets.json"
 
-# ---- Signed path: delegate to the Rust signer (the producer half of the same
-# verification code the service and client run) ------------------------------
 if [ -n "${HEARTH_RELEASE_ROLE_SEED:-}" ]; then
-  keyid="${HEARTH_ROOT_KEY_ID:-hearth-release}"
+  channel="${HEARTH_UPDATE_CHANNEL:?HEARTH_UPDATE_CHANNEL is not set}"
   version="${HEARTH_RELEASE_VERSION:-1}"
-  cargo run -q --release -p hearth-release --bin hearth-tuf-sign -- \
-    sign --dir "$dir" --version "$version" --keyid "$keyid" --out "$out"
-  echo "Wrote SIGNED TUF targets metadata: $out (keyid=$keyid, version=$version)"
+  roots="$(ci_tuf_roots "$channel")"
+  cp "$roots"/*.root.json "$dir/"
+  # An app built with other pins would refuse its own updates for ever.
+  if [ -n "${HEARTH_ROOT_KEY_ID:-}" ]; then
+    baked="$HEARTH_ROOT_KEY_ID ${HEARTH_ROOT_PUBKEY_B64:-}"
+    ci_tuf_pin "$roots/1.root.json"
+    if [ "$baked" != "$HEARTH_ROOT_KEY_ID $HEARTH_ROOT_PUBKEY_B64" ]; then
+      ci_error "HEARTH_ROOT_KEY_ID and HEARTH_ROOT_PUBKEY_B64 are not the pins of $roots/1.root.json"
+      exit 1
+    fi
+  fi
+  args=(--dir "$dir" --version "$version" --expires-days 90 --out "$out")
+  # Beta apps built before P15.3 know only targets.json; no stable app is that old.
+  if [ "$channel" = beta ]; then args+=(--old-clients); fi
+  ci_tuf sign "${args[@]}"
   exit 0
 fi
 
@@ -68,4 +74,4 @@ $targets
 JSON
 
 echo "Wrote UNSIGNED TUF targets metadata: $out"
-echo "::warning::TUF metadata is UNSIGNED (HEARTH_RELEASE_ROLE_SEED not set); release-service and clients will refuse it. Provision the role seed to sign."
+echo "::warning::TUF metadata is UNSIGNED (HEARTH_RELEASE_ROLE_SEED not set); clients will refuse it."

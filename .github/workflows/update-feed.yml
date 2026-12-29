@@ -1,0 +1,143 @@
+# Keep the update feeds fresh (P15.3, AC-REL-5, AC-REL-6, ADR-HS-010).
+#
+# timestamp.json lasts one day, so that someone who holds back updates is noticed within a day.
+# This signs it (and snapshot.json) again every eight hours, which survives two missed runs, and
+# then checks the live feed as a client would. It starts from the targets.json that CI kept when it
+# published, never from the feed host's copy.
+#
+# A channel is refreshed once the repository variable UPDATE_FEEDS lists it ("beta", "beta stable").
+#
+# Manual run with `renew`: signs the channel's targets.json again for 90 days, for when no release
+# came in that time. For stable, start it from the release's tag, because the targets key is in
+# `release-signing`, which only version tags can use.
+name: update-feed
+
+on:
+  schedule:
+    - cron: "23 1,9,17 * * *"
+  workflow_dispatch:
+    inputs:
+      renew:
+        description: Sign this channel's targets.json again for 90 days
+        type: choice
+        options: ["no", beta, stable]
+        default: "no"
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  renew:
+    name: renew targets (${{ inputs.renew }})
+    if: github.event_name == 'workflow_dispatch' && inputs.renew != 'no'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: ${{ inputs.renew == 'stable' && 'release-signing' || 'beta' }}
+      deployment: false
+    permissions:
+      contents: read
+      actions: read # the targets.json kept by the publish job
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          node: "false"
+      - run: ci/jobs/feed-targets.sh "$CHANNEL" feed
+        env:
+          CHANNEL: ${{ inputs.renew }}
+          GH_TOKEN: ${{ github.token }}
+      - env:
+          CHANNEL: ${{ inputs.renew }}
+          HEARTH_RELEASE_ROLE_SEED: ${{ secrets.HEARTH_RELEASE_ROLE_SEED }}
+          HEARTH_ROOT_KEY_ID: ${{ vars.HEARTH_ROOT_KEY_ID }}
+          HEARTH_ROOT_PUBKEY_B64: ${{ vars.HEARTH_ROOT_PUBKEY_B64 }}
+        run: |
+          cp "ci/tuf/root/$CHANNEL"/*.root.json feed/
+          cargo run -q --release --locked -p hearth-release --bin hearth-tuf-sign -- \
+            renew --dir feed --expires-days 90
+      # The next refresh of the channel publishes it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: feed-targets-${{ inputs.renew }}
+          path: feed/targets.json
+          if-no-files-found: error
+          retention-days: 90
+
+  refresh-beta:
+    name: refresh beta
+    if: github.ref == 'refs/heads/main' && contains(vars.UPDATE_FEEDS, 'beta')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: beta
+      deployment: false
+    # One writer at a time; the publish jobs use the same group.
+    concurrency:
+      group: feed-beta
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read # the targets.json kept by the publish job
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          node: "false"
+      - run: ci/jobs/feed-targets.sh beta feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: ci/jobs/feed-publish.sh refresh feed beta
+        env:
+          HEARTH_SNAPSHOT_SEED: ${{ secrets.HEARTH_SNAPSHOT_SEED }}
+          HEARTH_TIMESTAMP_SEED: ${{ secrets.HEARTH_TIMESTAMP_SEED }}
+          FEED_HOST: ${{ vars.FEED_HOST }}
+          FEED_USER: ${{ vars.FEED_USER }}
+          FEED_PATH: ${{ vars.FEED_PATH }}
+          FEED_PORT: ${{ vars.FEED_PORT }}
+          FEED_KNOWN_HOSTS: ${{ vars.FEED_KNOWN_HOSTS }}
+          FEED_SSH_KEY: ${{ secrets.FEED_SSH_KEY }}
+      - run: ci/jobs/feed-check.sh beta
+        env:
+          HEARTH_UPDATE_URL: ${{ vars.HEARTH_UPDATE_URL }}
+
+  refresh-stable:
+    name: refresh stable
+    if: github.ref == 'refs/heads/main' && contains(vars.UPDATE_FEEDS, 'stable')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      deployment: false
+    # One writer at a time; the publish jobs use the same group.
+    concurrency:
+      group: feed-stable
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read # the targets.json kept by the publish job
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          node: "false"
+      - run: ci/jobs/feed-targets.sh stable feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: ci/jobs/feed-publish.sh refresh feed stable
+        env:
+          HEARTH_SNAPSHOT_SEED: ${{ secrets.HEARTH_SNAPSHOT_SEED }}
+          HEARTH_TIMESTAMP_SEED: ${{ secrets.HEARTH_TIMESTAMP_SEED }}
+          FEED_HOST: ${{ vars.FEED_HOST }}
+          FEED_USER: ${{ vars.FEED_USER }}
+          FEED_PATH: ${{ vars.FEED_PATH }}
+          FEED_PORT: ${{ vars.FEED_PORT }}
+          FEED_KNOWN_HOSTS: ${{ vars.FEED_KNOWN_HOSTS }}
+          FEED_SSH_KEY: ${{ secrets.FEED_SSH_KEY }}
+      - run: ci/jobs/feed-check.sh stable
+        env:
+          HEARTH_UPDATE_URL: ${{ vars.HEARTH_UPDATE_URL }}

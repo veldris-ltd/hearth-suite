@@ -1,53 +1,53 @@
-//! Verified auto-update (diagram 06d, AC-DESK-3 / P2-R2).
+//! Verified auto-update (diagram 06d, AC-DESK-3, AC-REL-6, ADR-HS-010).
 //!
-//! The flow: fetch signed TUF `targets` metadata from the release channel,
-//! **verify its ML-DSA signature against the pinned roots, reject rollbacks, and
-//! match the downloaded artifact's hash + length before anything is installed**.
-//! The cryptographic substance lives in the `hearth-release` crate (unit-tested
-//! there); this module is the Tauri orchestration plus the pinned-root and
-//! channel configuration.
+//! The flow: fetch the channel's TUF metadata (root chain, timestamp, snapshot, targets), verify
+//! all of it from the pinned root keys, **reject expired or older metadata, and match the
+//! downloaded artifact's hash and length before anything is installed**. The cryptographic
+//! substance is `hearth_release::Repository::verify`, tested in that crate; this module is the
+//! network, the Tauri orchestration and the build-time configuration.
 //!
-//! Two independent layers must agree before an update is applied: our TUF /
-//! ML-DSA metadata check (this module) and the platform updater's own signed
-//! download + OS-correct install (`tauri-plugin-updater`). The verified artifact
-//! bytes are matched against the TUF-signed hash before `install`.
+//! Two independent layers must agree before an update is applied: the TUF / ML-DSA check here
+//! and the platform updater's own signed download (`tauri-plugin-updater`).
 //!
-//! All trust material is provisioned at build time (`option_env!`) so it is
-//! baked into the binary, never read from the runtime environment an attacker
-//! could influence. An unconfigured build fails closed: every update is rejected
-//! and offline use is never blocked.
+//! All trust material is provisioned at build time (`option_env!`) so it is baked into the
+//! binary, never read from the runtime environment an attacker could influence. An unconfigured
+//! build fails closed: every update is rejected and offline use is never blocked.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use base64::engine::general_purpose::STANDARD as B64;
-use base64::Engine;
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::UpdaterExt;
 
-use hearth_release::{artifact_name_from_url, ReleaseMetadata, TrustedRoots};
-use hearth_seal::ReleaseVerifyingKey;
+use hearth_release::{
+    artifact_name_from_url, utc, Error, Repository, RootPins, SeenVersions, VerifiedRepository,
+    VerifiedTargets,
+};
 
 use hearth_diagnostics::log::{Event, Outcome};
 
 use crate::state::AppState;
 
-/// The id of the pinned release-signing root key. Must match the signer's
-/// `--keyid` (`hearth-tuf-sign`) and the release-service's `HEARTH_ROOT_KEY_ID`.
-const ROOT_KEY_ID: &str = match option_env!("HEARTH_ROOT_KEY_ID") {
-    Some(id) => id,
-    None => "hearth-release",
-};
-
-/// The pinned root verifying key (ML-DSA-65), base64, baked at build time. An
-/// empty/placeholder value yields an empty root set, so **every** update is
-/// rejected as untrusted: the client fails closed and can never be tricked into
-/// installing an unsigned build.
-const ROOT_PUBKEY_B64: &str = match option_env!("HEARTH_ROOT_PUBKEY_B64") {
-    Some(key) => key,
+/// The ids of the pinned root keys, comma-separated (`hearth-tuf-sign pins`).
+const ROOT_KEY_IDS: &str = match option_env!("HEARTH_ROOT_KEY_ID") {
+    Some(ids) => ids,
     None => "",
 };
+
+/// The pinned root keys (ML-DSA-65, base64), comma-separated in the order of the ids. Without
+/// them **every** update is rejected as untrusted: the client fails closed.
+const ROOT_PUBKEYS_B64: &str = match option_env!("HEARTH_ROOT_PUBKEY_B64") {
+    Some(keys) => keys,
+    None => "",
+};
+
+/// The most a metadata file may weigh, so that a hostile feed cannot fill memory.
+const MAX_METADATA_BYTES: usize = 1 << 20;
+
+/// The most root rotations followed in one check.
+const MAX_ROOTS: u32 = 64;
 
 /// The TUF release channel base URL, baked at build time. Empty -> update checks
 /// are a non-blocking no-op (offline-safe; the app still runs fully).
@@ -80,32 +80,10 @@ pub enum UpdateStatus {
     },
 }
 
-/// Build the pinned root set baked into this binary.
-fn pinned_roots() -> TrustedRoots {
-    let mut roots = TrustedRoots::new();
-    if let Ok(bytes) = B64.decode(ROOT_PUBKEY_B64) {
-        if let Ok(key) = ReleaseVerifyingKey::from_bytes(&bytes) {
-            roots.insert(ROOT_KEY_ID, key);
-        }
-    }
-    roots
-}
-
-/// The URL of this channel's signed `targets.json`, or `None` when no channel
-/// is configured (the update feature is then a non-blocking no-op).
-fn metadata_url() -> Option<String> {
-    build_metadata_url(CHANNEL_BASE_URL, CHANNEL)
-}
-
-/// Pure URL builder (testable without the build-time env).
-fn build_metadata_url(base: &str, channel: &str) -> Option<String> {
-    if base.is_empty() {
-        return None;
-    }
-    Some(format!(
-        "{}/{channel}/targets.json",
-        base.trim_end_matches('/')
-    ))
+/// The URL of this channel's feed directory, or `None` when no channel is configured (the update
+/// feature is then a non-blocking no-op).
+fn feed_url(base: &str, channel: &str) -> Option<String> {
+    (!base.is_empty()).then(|| format!("{}/{channel}", base.trim_end_matches('/')))
 }
 
 /// The metadata version this build trusts as its floor (rollback protection).
@@ -128,72 +106,130 @@ fn resolve_version(baked: u32, persisted: u32) -> u32 {
     baked.max(persisted)
 }
 
-/// Where the last-installed metadata version is recorded (per-user data dir).
-fn version_file() -> Option<PathBuf> {
-    dirs::data_dir().map(|d| d.join("Hearth").join("installed-version"))
+/// Where the updater keeps its state (per-user data directory).
+fn state_file(name: &str) -> Option<PathBuf> {
+    dirs::data_dir().map(|d| d.join("Hearth").join(name))
 }
 
-/// Record the metadata version of a freshly installed update.
-fn record_installed_version(version: u32) {
-    if let Some(path) = version_file() {
+/// Where the last-installed metadata version is recorded.
+fn version_file() -> Option<PathBuf> {
+    state_file("installed-version")
+}
+
+/// Record a value for later checks. Best effort: losing it costs replay protection back to the
+/// baked floor, never the ability to work.
+fn save(path: Option<PathBuf>, contents: &str) {
+    if let Some(path) = path {
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
         }
-        let _ = fs::write(path, version.to_string());
+        let _ = fs::write(path, contents);
     }
 }
 
-/// The verification gate: parse the metadata, verify its signature against
-/// `roots`, reject rollbacks, and report whether a newer verified version
-/// exists. Pure and deterministic; the network/install glue calls into it.
-fn evaluate(metadata_json: &str, current: u32, roots: &TrustedRoots) -> UpdateStatus {
-    let metadata = match ReleaseMetadata::from_json(metadata_json) {
-        Ok(m) => m,
-        Err(e) => {
-            return UpdateStatus::Error {
-                message: e.to_string(),
-            }
-        }
-    };
-    let verified = match metadata.verify(roots) {
-        Ok(v) => v,
-        Err(e) => {
-            return UpdateStatus::Error {
-                message: e.to_string(),
-            }
-        }
-    };
-    match verified.ensure_newer_than(current) {
-        Ok(()) => UpdateStatus::Available {
-            version: verified.version().to_string(),
+/// The metadata versions already accepted on this channel.
+fn load_seen(path: &Path) -> SeenVersions {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+/// Whether verified metadata offers something newer than `current`.
+fn status_of(verified: Result<VerifiedTargets, String>, current: u32) -> UpdateStatus {
+    match verified {
+        Err(message) => UpdateStatus::Error { message },
+        Ok(targets) if targets.ensure_newer_than(current).is_ok() => UpdateStatus::Available {
+            version: targets.version().to_string(),
         },
-        Err(_) => UpdateStatus::UpToDate,
+        Ok(_) => UpdateStatus::UpToDate,
     }
 }
 
-/// Fetch the signed targets metadata from the release channel over HTTPS.
-///
-/// Returns "release channel not configured" when no channel URL is baked in,
-/// which surfaces as a non-blocking no-op update check (offline-safe).
-async fn fetch_release_metadata() -> Result<String, String> {
-    let url = metadata_url().ok_or_else(|| "release channel not configured".to_owned())?;
-    let response = reqwest::get(&url).await.map_err(|e| e.to_string())?;
+/// Fetch one metadata file over HTTPS; `None` when the feed does not have it.
+async fn fetch(client: &reqwest::Client, url: &str) -> Result<Option<String>, String> {
+    let mut response = client.get(url).send().await.map_err(|e| e.to_string())?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok(None);
+    }
     if !response.status().is_success() {
         return Err(format!(
             "release channel returned HTTP {}",
             response.status()
         ));
     }
-    response.text().await.map_err(|e| e.to_string())
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        if body.len() + chunk.len() > MAX_METADATA_BYTES {
+            return Err("release metadata is too large".to_owned());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    String::from_utf8(body)
+        .map(Some)
+        .map_err(|e| e.to_string())
+}
+
+/// Fetch every metadata file of a channel. Nothing in the result is trusted yet.
+async fn fetch_repository(feed: &str) -> Result<Repository, String> {
+    let client = reqwest::Client::builder()
+        .https_only(true)
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut roots = Vec::new();
+    for version in 1..=MAX_ROOTS {
+        match fetch(&client, &format!("{feed}/{version}.root.json")).await? {
+            Some(root) => roots.push(root),
+            None => break,
+        }
+    }
+    let mut files = Vec::new();
+    for name in ["timestamp.json", "snapshot.json", "targets.json"] {
+        let file = fetch(&client, &format!("{feed}/{name}")).await?;
+        files.push(file.ok_or_else(|| format!("the release channel has no {name}"))?);
+    }
+    let [timestamp, snapshot, targets] =
+        <[String; 3]>::try_from(files).map_err(|_| "release metadata is incomplete".to_owned())?;
+    Ok(Repository {
+        roots,
+        timestamp,
+        snapshot,
+        targets,
+    })
+}
+
+/// Check fetched metadata against the baked pins, the versions already seen and the clock.
+fn verify(repository: &Repository, seen: &SeenVersions) -> Result<VerifiedRepository, Error> {
+    let pins = RootPins::parse(ROOT_KEY_IDS, ROOT_PUBKEYS_B64)?;
+    // A clock before 1970 reads as 1970, which only skips the expiry check.
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    repository.verify(&pins, seen, &utc(now))
+}
+
+/// Our independent trust gate: the channel's release list, fetched and fully verified.
+async fn verified_targets() -> Result<VerifiedTargets, String> {
+    let feed = feed_url(CHANNEL_BASE_URL, CHANNEL)
+        .ok_or_else(|| "release channel not configured".to_owned())?;
+    let repository = fetch_repository(&feed).await?;
+    // Per channel: beta and stable have separate roots and count separately.
+    let path = state_file(&format!("update-metadata-{CHANNEL}.json"));
+    let seen = path.as_deref().map(load_seen).unwrap_or_default();
+    let verified = verify(&repository, &seen).map_err(|e| e.to_string())?;
+    if verified.seen != seen {
+        if let Ok(json) = serde_json::to_string(&verified.seen) {
+            save(path, &json);
+        }
+    }
+    Ok(verified.targets)
 }
 
 /// Check for a verified update (invoked from the webview on startup).
 #[tauri::command]
 pub async fn check_for_update(app: AppHandle) -> UpdateStatus {
-    let status = match fetch_release_metadata().await {
-        Ok(json) => evaluate(&json, current_version(), &pinned_roots()),
-        Err(message) => UpdateStatus::Error { message },
-    };
+    let status = status_of(verified_targets().await, current_version());
     app.state::<AppState>().record(&Event::UpdateCheck {
         outcome: match status {
             UpdateStatus::UpToDate => Outcome::UpToDate,
@@ -206,7 +242,7 @@ pub async fn check_for_update(app: AppHandle) -> UpdateStatus {
 
 /// Download and install a verified update, then relaunch.
 ///
-/// In order: (1) re-fetch + verify the signed TUF metadata against the pinned
+/// In order: (1) fetch and verify the TUF metadata again from the pinned
 /// roots and reject rollbacks; (2) ask the platform updater for the matching
 /// release and download its bytes (the plugin checks its own signature); (3)
 /// match those bytes against the TUF-signed hash + length, the mandatory gate;
@@ -231,11 +267,7 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
 /// The body of [`install_update`]; see its documentation.
 async fn install_verified(app: &AppHandle) -> Result<(), String> {
     // 1. Our independent trust gate: fetch + verify the TUF metadata.
-    let json = fetch_release_metadata().await?;
-    let metadata = ReleaseMetadata::from_json(&json).map_err(|e| e.to_string())?;
-    let verified = metadata
-        .verify(&pinned_roots())
-        .map_err(|e| e.to_string())?;
+    let verified = verified_targets().await?;
     verified
         .ensure_newer_than(current_version())
         .map_err(|e| e.to_string())?;
@@ -266,7 +298,7 @@ async fn install_verified(app: &AppHandle) -> Result<(), String> {
     // 4. Apply (OS-correct) and record the new installed version for rollback
     //    protection on the next launch.
     update.install(&bytes).map_err(|e| e.to_string())?;
-    record_installed_version(verified.version());
+    save(version_file(), &verified.version().to_string());
 
     // 5. Relaunch into the freshly installed version (diverges).
     app.state::<AppState>().record(&Event::UpdateInstall {
@@ -278,48 +310,41 @@ async fn install_verified(app: &AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hearth_release::{sign_targets, SignedTargets};
-    use hearth_seal::ReleaseSigningKey;
 
     #[test]
-    fn unsigned_metadata_is_untrusted_by_default_roots() {
-        // The placeholder build pins no usable root -> every update is rejected.
-        let json = r#"{"signed":{"_type":"targets","spec_version":"1.0.0","version":9,
-            "targets":{}},"signatures":[]}"#;
-        assert!(matches!(
-            evaluate(json, 0, &pinned_roots()),
-            UpdateStatus::Error { .. }
-        ));
-    }
-
-    #[test]
-    fn signed_newer_metadata_is_available() {
-        let root = ReleaseSigningKey::from_seed(&[1u8; 32]).unwrap();
-        let signed = SignedTargets::new(5).with_target("Hearth.AppImage", b"bytes");
-        let metadata = sign_targets(signed, ROOT_KEY_ID, &root).unwrap();
-        let roots = TrustedRoots::new().with_key(ROOT_KEY_ID, root.verifying_key());
-        match evaluate(&metadata.to_json().unwrap(), 4, &roots) {
-            UpdateStatus::Available { version } => assert_eq!(version, "5"),
-            other => panic!("expected Available, got {other:?}"),
+    fn a_build_without_pinned_roots_refuses_every_update() {
+        if ROOT_KEY_IDS.is_empty() {
+            let refused = verify(&Repository::default(), &SeenVersions::default());
+            assert!(matches!(refused, Err(Error::Metadata(_))));
         }
-        // Same version -> not newer -> up to date.
-        assert!(matches!(
-            evaluate(&metadata.to_json().unwrap(), 5, &roots),
-            UpdateStatus::UpToDate
-        ));
     }
 
     #[test]
-    fn metadata_url_is_none_without_a_channel() {
-        assert_eq!(build_metadata_url("", "beta"), None);
-        assert_eq!(
-            build_metadata_url("https://r.example/", "beta").as_deref(),
-            Some("https://r.example/beta/targets.json")
-        );
-        assert_eq!(
-            build_metadata_url("https://r.example", "stable").as_deref(),
-            Some("https://r.example/stable/targets.json")
-        );
+    fn there_is_no_feed_without_a_channel_url() {
+        assert_eq!(feed_url("", "beta"), None);
+        for base in ["https://r.example", "https://r.example/"] {
+            assert_eq!(
+                feed_url(base, "stable").as_deref(),
+                Some("https://r.example/stable")
+            );
+        }
+    }
+
+    #[test]
+    fn unreadable_seen_versions_start_again_from_nothing() {
+        // nosemgrep: rust.lang.security.temp-dir.temp-dir -- a test, with nothing secret in the file
+        let path = std::env::temp_dir().join(format!("hearth-seen-{}", std::process::id()));
+        assert_eq!(load_seen(&path), SeenVersions::default());
+        let seen = SeenVersions {
+            root: 2,
+            timestamp: 9,
+            snapshot: 7,
+        };
+        save(Some(path.clone()), &serde_json::to_string(&seen).unwrap());
+        assert_eq!(load_seen(&path), seen);
+        save(Some(path.clone()), "not json");
+        assert_eq!(load_seen(&path), SeenVersions::default());
+        let _ = fs::remove_file(path);
     }
 
     #[test]

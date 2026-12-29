@@ -118,8 +118,9 @@ just build     # build the Rust core and the TS workspace
 | Mobile distributables           | `just mobile android` or `just mobile ios`               |
 | Service images                  | `docker build -f services/<name>/Dockerfile -t <name> .` |
 
-Release builds are reproducible and the CI pipeline signs every artifact and attaches SLSA
-provenance + an SBOM (see `docs/launch-checklist.md`).
+The Linux installers are reproducible: CI builds them twice, on two machines, and signs them only if
+both match (`docs/contributing/reproducible-builds.md`, which also covers Windows and macOS). Every
+artifact is signed and has its own SBOM (see `docs/launch-checklist.md`).
 
 ## Running locally
 
@@ -186,7 +187,7 @@ Each service also ships a Helm chart under `services/<name>/helm/`. See
 | `just fuzz <t>` | a parser fuzz target (nightly + `cargo-fuzz`)                       |
 
 CI runs lint → tests (3 OS) → e2e, a11y, SAST, coverage → audit/SBOM → reproducible-build, fuzz →
-build matrix → sign (cosign + SLSA + TUF) → staged publish. Every job is a script in
+build matrix → rebuild → sign (cosign + TUF) → attest → GitHub Release → staged publish. Every job is a script in
 [`ci/jobs/`](ci/jobs/), so GitHub Actions (`.github/workflows/`) and GitLab CI
 (`.gitlab-ci.yml`) run the same steps, and any job can be run locally, for example
 `ci/jobs/lint.sh`.

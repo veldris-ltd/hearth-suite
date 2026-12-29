@@ -6,17 +6,22 @@ source "$(dirname "$0")/../lib.sh"
 cd "$CI_ROOT" || exit 1
 platform="${1:?usage: mobile-core.sh <ios|android>}"
 ci_pnpm_install
+# shellcheck source=ci/desktop/reproducible-env.sh
+source ci/desktop/reproducible-env.sh
 if [ "$platform" = "android" ]; then
   command -v cargo-ndk >/dev/null 2>&1 || cargo install cargo-ndk --locked
   cargo ndk -t arm64-v8a build --release --locked -p hearth-ffi
-  target=aarch64-linux-android
+  target=aarch64-linux-android library=libhearth_ffi.so
 else
-  target=aarch64-apple-ios
+  target=aarch64-apple-ios library=libhearth_ffi.a
   cargo build --release --locked -p hearth-ffi --target "$target"
 fi
 pnpm --filter "@hearth/mobile..." build
 mkdir -p dist
-find target -path "*${target}*release*" -name 'libhearth_ffi*' -type f -exec cp {} dist/ \;
+# Only what this platform links. Cargo makes a libhearth_ffi.a for both, and the release holds the
+# files of all platforms side by side.
+cp "target/$target/release/$library" dist/
+node scripts/sbom.mjs dist --platform "$platform"
 echo "hearth ${platform} ${target} $(ci_sha)" > "dist/hearth-${platform}.txt"
 (cd dist && for f in *; do
   case "$f" in *.sha256) continue ;; esac

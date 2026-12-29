@@ -139,3 +139,95 @@ fn missing_seed_fails_cleanly() {
         .unwrap();
     assert!(!output.status.success(), "must fail without a role seed");
 }
+
+/// Run the tool with the three seeds and return its output.
+fn tool(args: &[&str], extra: &[(&str, &str)]) -> Result<String, String> {
+    let mut command = Command::new(BIN);
+    command.args(args).envs(extra.iter().copied());
+    let output = command.output().unwrap();
+    if output.status.success() {
+        Ok(String::from_utf8(output.stdout).unwrap())
+    } else {
+        Err(String::from_utf8(output.stderr).unwrap())
+    }
+}
+
+#[test]
+fn a_ceremony_then_a_release_then_the_client_check() {
+    let dir = workdir("ceremony");
+    let path = |name: &str| dir.join(name).to_str().unwrap().to_owned();
+    let seed = |n: u8| B64.encode([n; 32]);
+    let feed = dir.to_str().unwrap();
+
+    // Ceremony: six key pairs, one root file, two signatures.
+    let mut args = vec![
+        "root-new".to_owned(),
+        "--out".to_owned(),
+        path("1.root.json"),
+    ];
+    args.extend(["--version".to_owned(), "1".to_owned()]);
+    for (n, role, id) in [
+        (1, "root", "root-a"),
+        (2, "root", "root-b"),
+        (3, "root", "root-c"),
+        (4, "targets", "targets-1"),
+        (5, "snapshot", "snapshot-1"),
+        (6, "timestamp", "timestamp-1"),
+    ] {
+        let public = tool(&["pubkey"], &[("HEARTH_RELEASE_ROLE_SEED", &seed(n))]).unwrap();
+        // Not beside the artifacts, or it would be signed as one.
+        let file = std::env::temp_dir().join(format!("hearth-{}-{id}.pub", std::process::id()));
+        fs::write(&file, public).unwrap();
+        args.extend([format!("--{role}"), format!("{id}={}", file.display())]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    tool(&args, &[]).unwrap();
+    let root = path("1.root.json");
+    let sign_root = |n: u8, id: &str| {
+        let args = ["root-sign", "--file", &root, "--keyid", id];
+        tool(&args, &[("HEARTH_RELEASE_ROLE_SEED", &seed(n))]).unwrap();
+    };
+    sign_root(1, "root-a");
+    let too_few = tool(&["pins", "--file", &root], &[]).unwrap_err();
+    assert!(too_few.contains("no trusted signature"), "{too_few}");
+    sign_root(3, "root-c");
+    let printed = tool(&["pins", "--file", &root], &[]).unwrap();
+    let pins: Vec<(&str, &str)> = printed
+        .lines()
+        .map(|line| line.split_once('=').unwrap())
+        .collect();
+    assert_eq!(pins[0], ("HEARTH_ROOT_KEY_ID", "root-a,root-b,root-c"));
+
+    // Release: the key id comes from the root.
+    fs::write(dir.join("Hearth.msi"), b"installer").unwrap();
+    let release = |n: u8| {
+        let args = [
+            "sign",
+            "--dir",
+            feed,
+            "--version",
+            "9",
+            "--expires-days",
+            "90",
+        ];
+        tool(&args, &[("HEARTH_RELEASE_ROLE_SEED", &seed(n))])
+    };
+    assert!(release(5).unwrap_err().contains("does not name this key"));
+    release(4).unwrap();
+    let mut env = pins.clone();
+    let (snapshot, timestamp, targets) = (seed(5), seed(6), seed(4));
+    env.push(("HEARTH_SNAPSHOT_SEED", &snapshot));
+    env.push(("HEARTH_TIMESTAMP_SEED", &timestamp));
+    env.push(("HEARTH_RELEASE_ROLE_SEED", &targets));
+    tool(&["online", "--dir", feed], &env).unwrap();
+    assert_eq!(tool(&["verify", "--dir", feed], &pins).unwrap(), "9\n");
+    assert!(tool(&["verify", "--dir", feed, "--newer-than", "9"], &pins).is_err());
+
+    // Renewal keeps the version, and needs the online roles to sign again.
+    tool(&["renew", "--dir", feed, "--expires-days", "30"], &env).unwrap();
+    assert!(tool(&["verify", "--dir", feed], &pins).is_err());
+    tool(&["online", "--dir", feed], &env).unwrap();
+    assert_eq!(tool(&["verify", "--dir", feed], &pins).unwrap(), "9\n");
+
+    let _ = fs::remove_dir_all(&dir);
+}

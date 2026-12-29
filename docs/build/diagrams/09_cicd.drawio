@@ -1,6 +1,6 @@
 <mxfile host="imhotep" agent="imhotep-skill" version="1.0">
   <diagram name="CI/CD Pipeline" id="ci">
-    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="826" math="0" shadow="0">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="1200" math="0" shadow="0">
       <root>
         <mxCell id="0"/>
         <mxCell id="1" parent="0"/>
@@ -9,10 +9,19 @@
         <mxCell id="s2" value="Unit + integration tests" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="360" y="220" width="300" height="50" as="geometry"/></mxCell>
         <mxCell id="s3" value="E2E client smoke" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="360" y="310" width="300" height="50" as="geometry"/></mxCell>
         <mxCell id="s4" value="SBOM + dep audit" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="360" y="400" width="300" height="50" as="geometry"/></mxCell>
-        <mxCell id="s5" value="Build matrix (5 platforms)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="360" y="490" width="300" height="50" as="geometry"/></mxCell>
-        <mxCell id="s6" value="Sign artifacts (TUF)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="360" y="580" width="300" height="50" as="geometry"/></mxCell>
-        <mxCell id="s7" value="Publish beta -> approval -> stable" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="360" y="670" width="300" height="50" as="geometry"/></mxCell>
-        <mxCell id="s8" value="Build service images -> deploy staging -> approval -> prod" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="360" y="760" width="300" height="50" as="geometry"/></mxCell>
+        <mxCell id="s5" value="hearth-app: export source (main or signed vX.Y.Z tag)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="360" y="490" width="300" height="50" as="geometry"/></mxCell>
+        <mxCell id="s6" value="hearth-suite: same checks, then build (5 platforms)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="360" y="580" width="300" height="50" as="geometry"/></mxCell>
+        <mxCell id="s7" value="Rebuild Linux and compare" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="360" y="670" width="300" height="50" as="geometry"/></mxCell>
+        <mxCell id="s8" value="Reviewer approval (version tags)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="360" y="760" width="300" height="50" as="geometry"/></mxCell>
+        <mxCell id="s9" value="Sign + SBOM (code signing, cosign, TUF)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="360" y="850" width="300" height="50" as="geometry"/></mxCell>
+        <mxCell id="s10" value="Attest (SLSA provenance, SBOM)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="360" y="940" width="300" height="50" as="geometry"/></mxCell>
+        <mxCell id="beta" value="Publish: beta channel" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="160" y="1030" width="300" height="50" as="geometry"/></mxCell>
+        <mxCell id="release" value="GitHub Release (checksums compared first)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="560" y="1030" width="300" height="50" as="geometry"/></mxCell>
+        <mxCell id="stable" value="Publish: stable channel" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="560" y="1120" width="300" height="50" as="geometry"/></mxCell>
+        <mxCell id="v0" value="Build service images" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="760" y="490" width="300" height="50" as="geometry"/></mxCell>
+        <mxCell id="v1" value="Deploy: staging (k8s)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="760" y="580" width="300" height="50" as="geometry"/></mxCell>
+        <mxCell id="v2" value="Approval" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="760" y="670" width="300" height="50" as="geometry"/></mxCell>
+        <mxCell id="v3" value="Deploy: prod (k8s)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="760" y="760" width="300" height="50" as="geometry"/></mxCell>
         <mxCell id="f1" value="" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="s0" target="s1"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="f2" value="" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="s1" target="s2"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="f3" value="" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="s2" target="s3"><mxGeometry relative="1" as="geometry"/></mxCell>
@@ -21,6 +30,15 @@
         <mxCell id="f6" value="" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="s5" target="s6"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="f7" value="" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="s6" target="s7"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="f8" value="" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="s7" target="s8"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="f9" value="" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="s8" target="s9"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="f10" value="" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="s9" target="s10"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="f11" value="main" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="s10" target="beta"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="f12" value="version tag" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="s10" target="release"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="f13" value="" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="release" target="stable"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="f14" value="" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="s4" target="v0"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="f15" value="" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="v0" target="v1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="f16" value="" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="v1" target="v2"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="f17" value="" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="v2" target="v3"><mxGeometry relative="1" as="geometry"/></mxCell>
       </root>
     </mxGraphModel>
   </diagram>

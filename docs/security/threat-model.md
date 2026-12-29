@@ -106,9 +106,20 @@ holds only the ciphertext (`identity.sealed`); the operating system's secret sto
 
 | STRIDE | Threat | Mitigation (code) |
 | ------ | ------ | ----------------- |
-| Tampering | A malicious update is installed | The client verifies the TUF metadata **signature against pinned roots** and the artifact **hash + length** before install; fails closed, `crates/release` (`ReleaseMetadata::verify`, `VerifiedTargets::verify_artifact`), `apps/desktop/src-tauri/src/updater.rs` (AC-DESK-3). |
-| Spoofing | A forged release is published | Releases are signed with post-quantum ML-DSA role keys, `crates/seal/src/signing.rs`; CI additionally cosign-signs every artifact and rejects unsigned ones (AC-CI-3). |
-| Tampering | Non-reproducible builds hide a backdoor | CI verifies bit-for-bit reproducibility, `.github/workflows/ci.yml` (`reproducible-build`, AC-CI-4). |
+| Tampering | A malicious update is installed | The app pins the channel's **root keys** and follows signed root, timestamp, snapshot and targets files down to the artifact's **hash and length** before install; it fails closed, `crates/release/src/repository.rs` (`Repository::verify`, `VerifiedTargets::verify_artifact`), `apps/desktop/src-tauri/src/updater.rs` (AC-DESK-3, AC-REL-5). |
+| Spoofing | A forged release is published | Every role signs with post-quantum ML-DSA-65, `crates/seal/src/signing.rs`; CI also signs every artifact with cosign and rejects unsigned ones (AC-CI-3). |
+| Spoofing | A signing key is stolen | Root keys stay offline, and changing them takes a majority. A new root file replaces any other key, and apps follow it (AC-REL-6). Each channel has its own keys, so a beta key cannot sign a stable update. |
+| Denial of service | **Freeze:** whoever controls the server or the network hides a new version | `timestamp.json` expires after one day and `snapshot.json` after seven; expired files are refused with an error, not shown as "up to date" (AC-REL-6). |
+| Tampering | **Rollback:** an old, vulnerable version is offered | Nothing at or below the installed version is offered, and no file may have a lower version than the last one seen (`SeenVersions`). |
+| Tampering | The update server is broken into and old lists are signed again | The refresh job signs CI's own copy of `targets.json` and never reads the server's, `ci/jobs/feed-targets.sh`. |
+| Denial of service | A hostile server sends huge or malformed files | Metadata is limited to 1 MiB each and HTTPS only; the parser is fuzzed, `fuzz/fuzz_targets/release_metadata.rs`. |
+| Tampering | A build machine is compromised and adds a backdoor | A second machine builds the Linux installers again and signing waits until both match, `ci/desktop/rebuild.sh` (AC-CI-9); the core library is checked the same way, `ci/jobs/reproducible.sh` (AC-CI-4). A change to the source or a dependency would be in both builds: pinned lockfiles, review and the audit job are the control for that. |
+| Tampering | Someone publishes a release, or swaps a file in one | Installers are signed only in `release-signing`, which version tags alone can use; a tag is created only by the export and never moves; a release is a draft until its files match the signed ones, `ci/jobs/github-release.sh` (AC-LAUNCH-8), and is immutable afterwards. Repository rules and reviewers are settings, not code. |
+| Tampering | A vulnerable dependency goes unnoticed in a release | Every installer has its own SBOM, including the system libraries in an AppImage, `scripts/sbom.mjs` (AC-CI-10). |
+
+**Accepted limits.** Expiry is judged by the computer's own clock: with the clock set back, an old
+timestamp looks fresh, though the version checks still hold. Someone who controls the network can stop
+updates arriving, but not without the app reporting it once the timestamp has expired.
 
 ## Cryptography (summary)
 

@@ -25,6 +25,16 @@
         <mxCell id="e8" value="" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="relay" target="obj"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="e9" value="sealed seed, AES-256-GCM" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="core" target="sealed"><mxGeometry relative="1" as="geometry"/></mxCell>
         <mxCell id="e10" value="wrapping key, per user" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="core" target="osstore"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="root" value="Root keys (offline)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="40" y="700" width="220" height="50" as="geometry"/></mxCell>
+        <mxCell id="ci" value="hearth-suite CI: builds, signs (targets, snapshot, timestamp keys)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="320" y="700" width="260" height="50" as="geometry"/></mxCell>
+        <mxCell id="feed" value="Update feed (untrusted static host)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="640" y="700" width="260" height="50" as="geometry"/></mxCell>
+        <mxCell id="e11" value="signed root file, public" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="root" target="app"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e12" value="signed installers and metadata" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="ci" target="feed"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e13" value="verified from pinned root keys" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="feed" target="core"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="app" value="hearth-app CI: checks, exports, tags" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="40" y="800" width="220" height="50" as="geometry"/></mxCell>
+        <mxCell id="ghrel" value="GitHub Release (public)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1168BD;fontColor=#ffffff;strokeColor=#0B4884" vertex="1" parent="1"><mxGeometry x="640" y="800" width="260" height="50" as="geometry"/></mxCell>
+        <mxCell id="e14" value="signed snapshot or version tag, deploy key" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="app" target="ci"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e15" value="installers, checksums, SBOMs, attestations" style="endArrow=classic;html=1;rounded=0;" edge="1" parent="1" source="ci" target="ghrel"><mxGeometry relative="1" as="geometry"/></mxCell>
       </root>
     </mxGraphModel>
   </diagram>

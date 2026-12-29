@@ -5,8 +5,10 @@
 // installer named here and check its minisign signature, then matches the bytes
 // against the TUF target of the same file name before installing.
 //
-// Each platform entry points at an installer in <dir> that has a Tauri .sig
-// beside it. Windows uses the MSI; the setup.exe stays a manual download.
+// Each platform entry points at an installer in <dir> that has a Tauri .sig beside it. The app asks
+// for its own kind of installer first (windows-x86_64-nsis for a setup.exe install) and falls back
+// to the plain platform. The MSI with the offline WebView2 runtime is for first installs only
+// (ADR-HS-007): an app that is running has WebView2 already.
 //
 // Usage:
 //   node ci/tuf/tauri-manifest.mjs --dir dist --version 1.0.0-beta.42 \
@@ -19,7 +21,10 @@ import { pathToFileURL } from "node:url";
 /** Tauri platform keys and the installer that serves each, in preference order. */
 const PLATFORMS = [
   ["windows-x86_64", (name) => /_x64_[^/]*\.msi$/.test(name)],
+  ["windows-x86_64-msi", (name) => /_x64_[^/]*\.msi$/.test(name)],
+  ["windows-x86_64-nsis", (name) => name.endsWith("_x64-setup.exe")],
   ["linux-x86_64", (name) => name.endsWith("_amd64.AppImage")],
+  ["linux-x86_64-deb", (name) => name.endsWith("_amd64.deb")],
   ["darwin-aarch64", (name) => name.endsWith(".app.tar.gz")],
 ];
 

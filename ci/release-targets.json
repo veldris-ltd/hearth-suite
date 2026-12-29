@@ -1,0 +1,107 @@
+{
+  "comment": "What each publish target needs (P15.1, P15.3, AC-CI-8). ci/preflight.mjs checks it before any build on main or on a v* tag, whichever 'ref' names; ci/tests/ac_ci_8.test.mjs keeps it in step with ci.yml. A target is on when the repository variable RELEASE_TARGETS lists it (space separated; default: oss). 'stable-signing' is on when stable is. Values live in the named GitHub environment.",
+  "targets": {
+    "oss": {
+      "purpose": "open-source export to veldris-ltd/hearth-suite, and its version tags",
+      "ref": "both",
+      "environment": "oss-mirror",
+      "needs": {
+        "HEARTH_SUITE_DEPLOY_KEY": "secret",
+        "HEARTH_SUITE_SIGNING_KEY": "secret"
+      }
+    },
+    "website": {
+      "purpose": "hearth-suite.app",
+      "ref": "main",
+      "environment": "website",
+      "needs": {
+        "SITE_DEPLOY_SSH_KEY": "secret",
+        "SITE_DEPLOY_HOST": "variable",
+        "SITE_DEPLOY_USER": "variable",
+        "SITE_DEPLOY_PATH": "variable",
+        "SITE_DEPLOY_KNOWN_HOSTS": "variable"
+      }
+    },
+    "beta": {
+      "purpose": "beta installers and update feed",
+      "ref": "main",
+      "environment": "beta",
+      "needs": {
+        "TAURI_SIGNING_PRIVATE_KEY": "secret",
+        "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": "secret",
+        "AZURE_CLIENT_ID": "variable",
+        "AZURE_TENANT_ID": "variable",
+        "AZURE_SIGNING_ENDPOINT": "variable",
+        "AZURE_SIGNING_ACCOUNT": "variable",
+        "AZURE_SIGNING_PROFILE": "variable",
+        "APPLE_CERTIFICATE": "secret",
+        "APPLE_CERTIFICATE_PASSWORD": "secret",
+        "APPLE_SIGNING_IDENTITY": "secret",
+        "APPLE_ID": "secret",
+        "APPLE_PASSWORD": "secret",
+        "APPLE_TEAM_ID": "secret",
+        "HEARTH_RELEASE_ROLE_SEED": "secret",
+        "HEARTH_UPDATE_URL": "variable",
+        "HEARTH_UPDATER_PUBKEY": "variable",
+        "HEARTH_ROOT_KEY_ID": "variable",
+        "HEARTH_ROOT_PUBKEY_B64": "variable",
+        "FEED_HOST": "variable",
+        "FEED_USER": "variable",
+        "FEED_PATH": "variable",
+        "FEED_KNOWN_HOSTS": "variable",
+        "FEED_SSH_KEY": "secret",
+        "HEARTH_SNAPSHOT_SEED": "secret",
+        "HEARTH_TIMESTAMP_SEED": "secret"
+      }
+    },
+    "stable-signing": {
+      "purpose": "signed stable installers and TUF targets",
+      "ref": "tag",
+      "environment": "release-signing",
+      "for": ["stable"],
+      "needs": {
+        "TAURI_SIGNING_PRIVATE_KEY": "secret",
+        "TAURI_SIGNING_PRIVATE_KEY_PASSWORD": "secret",
+        "AZURE_CLIENT_ID": "variable",
+        "AZURE_TENANT_ID": "variable",
+        "AZURE_SIGNING_ENDPOINT": "variable",
+        "AZURE_SIGNING_ACCOUNT": "variable",
+        "AZURE_SIGNING_PROFILE": "variable",
+        "APPLE_CERTIFICATE": "secret",
+        "APPLE_CERTIFICATE_PASSWORD": "secret",
+        "APPLE_SIGNING_IDENTITY": "secret",
+        "APPLE_ID": "secret",
+        "APPLE_PASSWORD": "secret",
+        "APPLE_TEAM_ID": "secret",
+        "HEARTH_RELEASE_ROLE_SEED": "secret",
+        "HEARTH_UPDATE_URL": "variable",
+        "HEARTH_UPDATER_PUBKEY": "variable",
+        "HEARTH_ROOT_KEY_ID": "variable",
+        "HEARTH_ROOT_PUBKEY_B64": "variable"
+      }
+    },
+    "stable": {
+      "purpose": "stable update feed",
+      "ref": "tag",
+      "environment": "production",
+      "needs": {
+        "FEED_HOST": "variable",
+        "FEED_USER": "variable",
+        "FEED_PATH": "variable",
+        "FEED_KNOWN_HOSTS": "variable",
+        "FEED_SSH_KEY": "secret",
+        "HEARTH_SNAPSHOT_SEED": "secret",
+        "HEARTH_TIMESTAMP_SEED": "secret",
+        "HEARTH_UPDATE_URL": "variable"
+      }
+    }
+  },
+  "optional": {
+    "RELEASE_TARGETS": "variable",
+    "SITE_DEPLOY_PORT": "variable",
+    "ATTESTATIONS_ENABLED": "variable",
+    "OSS_ADOPT_FOREIGN_HEAD": "variable",
+    "OSS_REPLACE_HISTORY": "variable",
+    "FEED_PORT": "variable"
+  }
+}

@@ -1,0 +1,56 @@
+# Build the installers of an earlier ci run again and compare them (P15.4, AC-CI-9).
+#
+# ci.yml does this for Linux before anything is signed. This does it on demand for Windows and
+# macOS too, where the app is compared as compiled and differences in the installers are listed
+# (docs/contributing/reproducible-builds.md).
+name: rebuild
+
+on:
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: The ci run whose installers to rebuild (kept for a limited time)
+        required: true
+      platform:
+        type: choice
+        options: [linux, windows, macos]
+        default: windows
+
+permissions:
+  contents: read
+  actions: read # the other run's installers
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rebuild:
+    name: rebuild and compare (${{ inputs.platform }})
+    runs-on: ${{ inputs.platform == 'linux' && 'ubuntu-latest' || format('{0}-latest', inputs.platform) }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-${{ inputs.platform }}
+          path: ${{ runner.temp }}/first
+          run-id: ${{ inputs.run-id }}
+          github-token: ${{ github.token }}
+      - id: commit
+        env:
+          INFO: ${{ runner.temp }}/first/hearth-${{ inputs.platform }}.txt
+        run: grep -E '^commit=[0-9a-f]{40}' "$INFO" | tr -d '\r' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.commit.outputs.commit }}
+      - uses: ./.github/actions/setup
+      - name: Install Linux desktop dependencies
+        if: inputs.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
+            libgtk-3-dev patchelf imagemagick
+      - env:
+          PLATFORM: ${{ inputs.platform }}
+          HEARTH_MSI_OFFLINE_WEBVIEW: "1"
+        run: ci/desktop/rebuild.sh "$PLATFORM" "$RUNNER_TEMP/first"

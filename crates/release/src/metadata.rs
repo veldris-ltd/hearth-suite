@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
+use crate::repository::canonical;
 use crate::roots::TrustedRoots;
 
 /// The hashes recorded for a target artifact.
@@ -32,6 +33,24 @@ pub struct TargetEntry {
     pub length: u64,
 }
 
+impl TargetEntry {
+    /// Check that `bytes` have this length and SHA-256.
+    pub(crate) fn matches(&self, name: &str, bytes: &[u8]) -> Result<()> {
+        let actual = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        if actual != self.length {
+            return Err(Error::LengthMismatch {
+                name: name.to_owned(),
+                expected: self.length,
+                actual,
+            });
+        }
+        if !sha256_hex(bytes).eq_ignore_ascii_case(&self.hashes.sha256) {
+            return Err(Error::HashMismatch(name.to_owned()));
+        }
+        Ok(())
+    }
+}
+
 /// The signed body of the targets metadata.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SignedTargets {
@@ -42,6 +61,10 @@ pub struct SignedTargets {
     pub spec_version: String,
     /// Monotonic metadata version (for rollback protection).
     pub version: u32,
+    /// Last moment this metadata is valid (P15.3). Absent only in the form that clients built
+    /// before P15.3 verify; see [`sign_targets_for_old_clients`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires: Option<String>,
     /// Map of target name to its entry (sorted for deterministic encoding).
     pub targets: BTreeMap<String, TargetEntry>,
 }
@@ -54,8 +77,16 @@ impl SignedTargets {
             type_: "targets".to_owned(),
             spec_version: "1.0.0".to_owned(),
             version,
+            expires: None,
             targets: BTreeMap::new(),
         }
+    }
+
+    /// Set the expiry, a [`crate::utc`] time.
+    #[must_use]
+    pub fn expiring(mut self, expires: String) -> Self {
+        self.expires = Some(expires);
+        self
     }
 
     /// Add a target by hashing `bytes`, returning `self` for chaining.
@@ -65,13 +96,18 @@ impl SignedTargets {
         self
     }
 
-    /// The canonical byte encoding signed and verified over.
+    /// The canonical byte encoding signed and verified over: sorted keys, or the field order of
+    /// clients built before P15.3 when there is no expiry.
     ///
     /// # Errors
     /// Returns [`Error::Json`] if serialization fails (not expected for this
     /// closed structure).
     pub fn canonical_bytes(&self) -> Result<Vec<u8>> {
-        serde_json::to_vec(self).map_err(Error::from)
+        if self.expires.is_some() {
+            canonical(&serde_json::to_value(self)?)
+        } else {
+            Ok(serde_json::to_vec(self)?)
+        }
     }
 }
 
@@ -110,12 +146,11 @@ impl ReleaseMetadata {
         serde_json::to_string_pretty(self).map_err(Error::from)
     }
 
-    /// Verify the metadata against the pinned `roots`.
+    /// Verify `targets.json` on its own against pinned targets keys.
     ///
-    /// Succeeds when at least one signature was produced by a pinned key and
-    /// verifies over the canonical signed bytes (threshold of one for the
-    /// single-`targets`-role scaffold; raised when the full root/snapshot/
-    /// timestamp role set lands with the Release Service in P3.3).
+    /// Succeeds when one signature by a pinned key verifies over the canonical signed bytes.
+    /// This is what release-service runs before it accepts a publish. It checks no expiry and
+    /// cannot detect a freeze: clients use [`crate::Repository::verify`].
     ///
     /// # Errors
     /// Returns [`Error::Untrusted`] if no trusted signature verifies, or
@@ -138,10 +173,7 @@ impl ReleaseMetadata {
         if !trusted {
             return Err(Error::Untrusted);
         }
-        Ok(VerifiedTargets {
-            targets: self.signed.targets.clone(),
-            version: self.signed.version,
-        })
+        Ok(VerifiedTargets::from_signed(self.signed.clone()))
     }
 }
 
@@ -155,6 +187,14 @@ pub struct VerifiedTargets {
 }
 
 impl VerifiedTargets {
+    /// Wrap a body whose signatures the caller has checked.
+    pub(crate) fn from_signed(signed: SignedTargets) -> Self {
+        Self {
+            targets: signed.targets,
+            version: signed.version,
+        }
+    }
+
     /// The verified metadata version.
     #[must_use]
     pub fn version(&self) -> u32 {
@@ -193,22 +233,10 @@ impl VerifiedTargets {
     /// [`Error::LengthMismatch`] if the size differs, or [`Error::HashMismatch`]
     /// if the SHA-256 differs.
     pub fn verify_artifact(&self, name: &str, bytes: &[u8]) -> Result<()> {
-        let entry = self
-            .targets
+        self.targets
             .get(name)
-            .ok_or_else(|| Error::UnknownTarget(name.to_owned()))?;
-        let actual_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-        if actual_len != entry.length {
-            return Err(Error::LengthMismatch {
-                name: name.to_owned(),
-                expected: entry.length,
-                actual: actual_len,
-            });
-        }
-        if !sha256_hex(bytes).eq_ignore_ascii_case(&entry.hashes.sha256) {
-            return Err(Error::HashMismatch(name.to_owned()));
-        }
-        Ok(())
+            .ok_or_else(|| Error::UnknownTarget(name.to_owned()))?
+            .matches(name, bytes)
     }
 }
 
@@ -242,6 +270,29 @@ pub fn sign_targets(
         signed,
         signatures: vec![signature],
     })
+}
+
+/// As [`sign_targets`], with a second signature that clients built before P15.3 accept.
+///
+/// Those clients drop the expiry they do not know and verify what is left, so they need a
+/// signature over exactly that. Newer clients never accept it, because they require an expiry.
+/// It is for the beta channel only: no stable client predates P15.3.
+///
+/// # Errors
+/// Returns [`Error::Json`] if the canonical encoding fails.
+pub fn sign_targets_for_old_clients(
+    signed: SignedTargets,
+    keyid: &str,
+    key: &ReleaseSigningKey,
+) -> Result<ReleaseMetadata> {
+    let without_expiry = SignedTargets {
+        expires: None,
+        ..signed.clone()
+    };
+    let old = sign_targets(without_expiry, keyid, key)?;
+    let mut metadata = sign_targets(signed, keyid, key)?;
+    metadata.signatures.extend(old.signatures);
+    Ok(metadata)
 }
 
 /// Lower-case hex SHA-256 of `bytes`.

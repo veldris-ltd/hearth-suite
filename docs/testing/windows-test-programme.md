@@ -31,13 +31,13 @@ Test Signing** as the publisher. If it says "Unknown publisher", stop and tell t
 
 ## 2. Install Hearth Suite
 
-1. The programme lead sends you the installer, `Hearth Suite_<version>_x64_en-US.msi`, and its
+1. The programme lead sends you the installer, `Hearth-Suite_<version>_x64_en-US.msi`, and its
    checksum file ending in `.sha256`.
 2. Check the file arrived intact. In PowerShell, in the download folder:
 
    ```powershell
-   (Get-FileHash ".\Hearth Suite_<version>_x64_en-US.msi" -Algorithm SHA256).Hash.ToLower()
-   Get-Content ".\Hearth Suite_<version>_x64_en-US.msi.sha256"
+   (Get-FileHash ".\Hearth-Suite_<version>_x64_en-US.msi" -Algorithm SHA256).Hash.ToLower()
+   Get-Content ".\Hearth-Suite_<version>_x64_en-US.msi.sha256"
    ```
 
    The two values must be identical. If they differ, delete the file and ask for it again.
@@ -46,7 +46,7 @@ Test Signing** as the publisher. If it says "Unknown publisher", stop and tell t
    administrator PowerShell:
 
    ```powershell
-   msiexec /i ".\Hearth Suite_<version>_x64_en-US.msi" /qn /l*v install.log
+   msiexec /i ".\Hearth-Suite_<version>_x64_en-US.msi" /qn /l*v install.log
    ```
 
 4. Start **Hearth Suite** from the Start menu. Go through the welcome screens and write down the 24
@@ -154,7 +154,7 @@ Check this list before reporting. The programme status tracks each one.
    PowerShell:
 
    ```powershell
-   msiexec /x ".\Hearth Suite_<version>_x64_en-US.msi" /qn
+   msiexec /x ".\Hearth-Suite_<version>_x64_en-US.msi" /qn
    ```
 
 2. Delete your test data, which the uninstaller keeps:

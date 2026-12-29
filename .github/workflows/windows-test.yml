@@ -16,9 +16,10 @@
 # Configuration lives in the `beta` environment (see docs/contributing/windows-build.md):
 #   secrets  TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD,
 #            HEARTH_RELEASE_ROLE_SEED, HEARTH_WIN_TEST_PFX_B64,
-#            HEARTH_WIN_TEST_PFX_PASSWORD, FEED_SSH_KEY
-#   vars     HEARTH_FEED_URL, HEARTH_BETA_ROOT_KEY_ID, HEARTH_BETA_ROOT_PUBKEY_B64,
-#            HEARTH_BETA_UPDATER_PUBKEY, FEED_HOST, FEED_USER, FEED_PATH,
+#            HEARTH_WIN_TEST_PFX_PASSWORD, FEED_SSH_KEY, HEARTH_SNAPSHOT_SEED,
+#            HEARTH_TIMESTAMP_SEED
+#   vars     HEARTH_UPDATE_URL, HEARTH_ROOT_KEY_ID, HEARTH_ROOT_PUBKEY_B64,
+#            HEARTH_UPDATER_PUBKEY, FEED_HOST, FEED_USER, FEED_PATH,
 #            FEED_PORT, FEED_KNOWN_HOSTS
 name: windows-test
 
@@ -78,18 +79,24 @@ jobs:
         env:
           HAVE_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
           HAVE_ROLE_SEED: ${{ secrets.HEARTH_RELEASE_ROLE_SEED != '' }}
-          HEARTH_FEED_URL: ${{ vars.HEARTH_FEED_URL }}
-          HEARTH_BETA_ROOT_KEY_ID: ${{ vars.HEARTH_BETA_ROOT_KEY_ID }}
-          HEARTH_BETA_ROOT_PUBKEY_B64: ${{ vars.HEARTH_BETA_ROOT_PUBKEY_B64 }}
-          HEARTH_BETA_UPDATER_PUBKEY: ${{ vars.HEARTH_BETA_UPDATER_PUBKEY }}
+          HEARTH_UPDATE_URL: ${{ vars.HEARTH_UPDATE_URL }}
+          HEARTH_ROOT_KEY_ID: ${{ vars.HEARTH_ROOT_KEY_ID }}
+          HEARTH_ROOT_PUBKEY_B64: ${{ vars.HEARTH_ROOT_PUBKEY_B64 }}
+          HEARTH_UPDATER_PUBKEY: ${{ vars.HEARTH_UPDATER_PUBKEY }}
+          PUBLISHED_BY_CI: ${{ inputs.publish && contains(vars.RELEASE_TARGETS, 'beta') }}
         run: |
           missing=0
+          # The two workflows number their builds separately, so only one may feed the channel.
+          [ "$PUBLISHED_BY_CI" != "true" ] ||
+            { echo "::error::ci.yml publishes beta from main now; run this without publish"; missing=1; }
           for flag in HAVE_UPDATER_KEY HAVE_ROLE_SEED HAVE_TEST_PFX; do
             [ "${!flag}" = "true" ] || { echo "::error::beta secret missing (${flag#HAVE_})"; missing=1; }
           done
-          for var in HEARTH_FEED_URL HEARTH_BETA_ROOT_KEY_ID HEARTH_BETA_ROOT_PUBKEY_B64 HEARTH_BETA_UPDATER_PUBKEY; do
+          for var in HEARTH_UPDATE_URL HEARTH_ROOT_KEY_ID HEARTH_ROOT_PUBKEY_B64 HEARTH_UPDATER_PUBKEY; do
             [ -n "${!var}" ] || { echo "::error::beta variable $var is not set"; missing=1; }
           done
+          [ -f ci/tuf/root/beta/1.root.json ] ||
+            { echo "::error::ci/tuf/root/beta/1.root.json is missing: hold the beta key ceremony"; missing=1; }
           exit $missing
       # P15.2: a certificate made here and trusted by this runner only. It proves the signing and
       # checking path; the installers it signs are for nobody (see the artifact name).
@@ -111,10 +118,10 @@ jobs:
       - name: Build Windows installers (Tauri)
         env:
           HEARTH_UPDATE_CHANNEL: ${{ inputs.channel }}
-          HEARTH_UPDATE_URL: ${{ inputs.channel == 'beta' && vars.HEARTH_FEED_URL || '' }}
-          HEARTH_UPDATER_PUBKEY: ${{ inputs.channel == 'beta' && vars.HEARTH_BETA_UPDATER_PUBKEY || '' }}
-          HEARTH_ROOT_KEY_ID: ${{ inputs.channel == 'beta' && vars.HEARTH_BETA_ROOT_KEY_ID || '' }}
-          HEARTH_ROOT_PUBKEY_B64: ${{ inputs.channel == 'beta' && vars.HEARTH_BETA_ROOT_PUBKEY_B64 || '' }}
+          HEARTH_UPDATE_URL: ${{ inputs.channel == 'beta' && vars.HEARTH_UPDATE_URL || '' }}
+          HEARTH_UPDATER_PUBKEY: ${{ inputs.channel == 'beta' && vars.HEARTH_UPDATER_PUBKEY || '' }}
+          HEARTH_ROOT_KEY_ID: ${{ inputs.channel == 'beta' && vars.HEARTH_ROOT_KEY_ID || '' }}
+          HEARTH_ROOT_PUBKEY_B64: ${{ inputs.channel == 'beta' && vars.HEARTH_ROOT_PUBKEY_B64 || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.channel == 'beta' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.channel == 'beta' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
           HEARTH_WIN_SIGN_MODE: ${{ (secrets.HEARTH_WIN_TEST_PFX_B64 != '' || env.DRILL_PFX_B64 != '') && 'test' || '' }}
@@ -123,13 +130,7 @@ jobs:
           # P13.2: the model is staged in dist/models, beside the installer,
           # because MSI and NSIS cannot hold a 2.4 GB file (ADR-HS-009).
           HEARTH_BUNDLE_MODEL: ${{ inputs.ember-model && '1' || '0' }}
-        run: |
-          # Empty strings would read as configured values to option_env!; unset them.
-          for var in HEARTH_UPDATE_URL HEARTH_UPDATER_PUBKEY \
-            HEARTH_ROOT_KEY_ID HEARTH_ROOT_PUBKEY_B64 HEARTH_WIN_SIGN_MODE; do
-            if [ -z "${!var:-}" ]; then unset "$var"; fi
-          done
-          ci/desktop/package.sh windows
+        run: ci/desktop/package.sh windows
       - name: Check installers against AC-WIN-1 and AC-REL-4
         env:
           HEARTH_DIST_DIR: ${{ github.workspace }}/dist
@@ -153,15 +154,17 @@ jobs:
         if: inputs.channel == 'beta'
         env:
           HEARTH_RELEASE_ROLE_SEED: ${{ secrets.HEARTH_RELEASE_ROLE_SEED }}
-          HEARTH_ROOT_KEY_ID: ${{ vars.HEARTH_BETA_ROOT_KEY_ID }}
-          HEARTH_FEED_URL: ${{ vars.HEARTH_FEED_URL }}
+          HEARTH_UPDATE_CHANNEL: beta
+          HEARTH_ROOT_KEY_ID: ${{ vars.HEARTH_ROOT_KEY_ID }}
+          HEARTH_ROOT_PUBKEY_B64: ${{ vars.HEARTH_ROOT_PUBKEY_B64 }}
+          HEARTH_UPDATE_URL: ${{ vars.HEARTH_UPDATE_URL }}
         run: |
           # P13.3: one version for the app, the installers and the metadata
           # (scripts/version.mjs): 1.0.0-beta.<run number>, TUF version from it.
           version="$(node scripts/version.mjs build)"
           HEARTH_RELEASE_VERSION="$(node scripts/version.mjs tuf "$version")" ci/tuf/generate-metadata.sh dist
           node ci/tuf/tauri-manifest.mjs --dir dist --version "$version" \
-            --base-url "$HEARTH_FEED_URL" --channel beta \
+            --base-url "$HEARTH_UPDATE_URL" --channel beta \
             --notes "$(node scripts/release-notes.mjs "$version")"
       - name: Publish to the beta feed
         if: inputs.channel == 'beta' && inputs.publish
@@ -172,7 +175,17 @@ jobs:
           FEED_PORT: ${{ vars.FEED_PORT }}
           FEED_KNOWN_HOSTS: ${{ vars.FEED_KNOWN_HOSTS }}
           FEED_SSH_KEY: ${{ secrets.FEED_SSH_KEY }}
-        run: ci/jobs/feed-publish.sh dist beta
+          HEARTH_SNAPSHOT_SEED: ${{ secrets.HEARTH_SNAPSHOT_SEED }}
+          HEARTH_TIMESTAMP_SEED: ${{ secrets.HEARTH_TIMESTAMP_SEED }}
+        run: ci/jobs/feed-publish.sh publish dist beta
+      # update-feed.yml signs again from this copy, never from the feed host's.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.channel == 'beta' && inputs.publish
+        with:
+          name: feed-targets-beta
+          path: dist/targets.json
+          if-no-files-found: error
+          retention-days: 90
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: hearth-suite-windows-${{ inputs.channel }}-${{ github.run_number }}

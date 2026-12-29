@@ -3,7 +3,14 @@
 // ci/jobs/sign.sh; these tests check those gates.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -149,7 +156,8 @@ test(
 );
 
 // ---- AC-DESK-6 and AC-CI-3 -----------------------------------------------------------------------
-const FILES = ["Hearth_amd64.AppImage", "Hearth_amd64.deb", "Hearth.msi", "hearth-linux.txt"];
+const INSTALLERS = ["Hearth_amd64.AppImage", "Hearth_amd64.deb", "Hearth.msi"];
+const FILES = [...INSTALLERS, "hearth-linux.txt", ...INSTALLERS.map((f) => `${f}.cdx.json`)];
 const SIGN = `
 file="\${@: -1}"
 case "$1" in
@@ -203,11 +211,32 @@ test("ac_ci_3: the sign job fails on a missing or bad signature", posixOnly, () 
   const refused = sign(`case "$1" in verify-blob) exit 1 ;; esac\n${SIGN}`);
   assert.notEqual(refused.status, 0);
   assert.match(refused.output, /signature does not verify/);
-  // A signed release needs the updater signatures too.
+  // AC-CI-10: no released file without its SBOM.
+  const noSbom = sign(
+    SIGN,
+    {},
+    FILES.filter((f) => f !== "Hearth.msi.cdx.json"),
+  );
+  assert.notEqual(noSbom.status, 0);
+  assert.match(noSbom.output, /no SBOM: .*Hearth\.msi/);
+  // A signed release needs the updater signatures and a signed file list too.
   const required = { HEARTH_SIGNING_REQUIRED: "true" };
-  assert.match(sign(SIGN, required).output, /no updater signature: .*\.AppImage/);
-  const complete = [...FILES, "Hearth_amd64.AppImage.sig", "Hearth.msi.sig"];
-  assert.equal(sign(SIGN, required, complete).status, 0);
+  assert.match(sign(SIGN, required).output, /needs HEARTH_RELEASE_ROLE_SEED/);
+  const roots = mkdtempSync(join(tmpdir(), "hearth-roots-"));
+  mkdirSync(join(roots, "beta"));
+  writeFileSync(join(roots, "beta/1.root.json"), "{}");
+  Object.assign(required, {
+    HEARTH_RELEASE_ROLE_SEED: "x",
+    HEARTH_TUF_SIGN: "true", // the metadata itself: ci/tests/ac_rel_feed.test.mjs
+    HEARTH_TUF_ROOT_DIR: roots,
+    HEARTH_UPDATE_CHANNEL: "beta",
+    HEARTH_UPDATE_URL: "https://updates.test",
+    GITHUB_RUN_NUMBER: "57",
+  });
+  const updater = [...FILES, "Hearth_amd64.AppImage.sig", "Hearth_amd64.deb.sig"];
+  assert.match(sign(SIGN, required, updater).output, /no updater signature: .*\.msi/);
+  const complete = sign(SIGN, required, [...updater, "Hearth.msi.sig"]);
+  assert.equal(complete.status, 0, complete.output);
 });
 
 // ---- AC-DESK-4, on a real Windows runner ---------------------------------------------------------

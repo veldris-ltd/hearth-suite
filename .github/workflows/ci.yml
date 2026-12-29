@@ -6,12 +6,18 @@
 #
 #   lint -> test (Linux/Windows/macOS) -> e2e, a11y, coverage
 #   lint -> sast
-#   e2e -> audit -> reproducible-build, fuzz, build -> sign -> publish beta -> stable
+#   e2e -> audit -> reproducible-build, fuzz, build -> rebuild -> sign -> attest -> GitHub Release, publish
+#
+# A push to main builds the beta and publishes it to the beta feed; a version tag (v1.0.0) builds
+# the release, publishes it as a GitHub Release and then to the stable feed (P15.3, P15.5).
+# Each happens only when the repository variable RELEASE_TARGETS lists it ("beta", "beta stable").
+# The preflight job first checks that every listed target is fully configured and names what is
+# missing (AC-CI-8).
 #
 # Ordering is enforced with `needs:` so a failure blocks everything downstream
 # (AC-CI-1). To keep Actions usage down, pull requests run the checks only:
 # the platform build matrix, fuzzing and the reproducible build run on a push
-# to main (and on a manual run), and pushes to dev run nothing because the
+# to main, on a version tag (and on a manual run), and pushes to dev run nothing because the
 # pull request into main already covers them. Audit fails on any Rust advisory, an
 # unexcepted osv-scanner finding, a HIGH/CRITICAL npm advisory or a licence outside
 # the OSI-only allow-list (AC-CI-2, AC-CI-6); dependency-review lists a pull
@@ -22,6 +28,7 @@ name: ci
 on:
   push:
     branches: ["main", "phase-*"]
+    tags: ["v*"]
   pull_request:
     branches: ["main", "dev"]
   workflow_dispatch:
@@ -87,6 +94,57 @@ jobs:
         env:
           DCO_BASE: ${{ github.event.pull_request.base.sha }}
           DCO_HEAD: ${{ github.event.pull_request.head.sha }}
+
+  # ---- Release preflight (P15.1, AC-CI-8) --------------------------------------
+  # Names every missing secret or variable before anything is built. One row per publish target,
+  # because each target's values live in its own environment. Only whether a value exists is passed on. Off main there is
+  # nothing to check, and those refs may not use the environments.
+  preflight:
+    name: release preflight (${{ matrix.target }})
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: beta, environment: beta, ref: main }
+          - { target: stable-signing, environment: release-signing, ref: tag }
+          - { target: stable, environment: production, ref: tag }
+    environment:
+      name: ${{ ((matrix.ref != 'tag' && github.ref == 'refs/heads/main') || (matrix.ref != 'main' && startsWith(github.ref, 'refs/tags/v'))) && matrix.environment || '' }}
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ci/jobs/preflight.sh ${{ matrix.target }}
+        env:
+          RELEASE_TARGETS: ${{ vars.RELEASE_TARGETS }}
+          HAVE_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          HAVE_TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD != '' }}
+          HAVE_AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID != '' }}
+          HAVE_AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID != '' }}
+          HAVE_AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT != '' }}
+          HAVE_AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT != '' }}
+          HAVE_AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE != '' }}
+          HAVE_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
+          HAVE_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD != '' }}
+          HAVE_APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY != '' }}
+          HAVE_APPLE_ID: ${{ secrets.APPLE_ID != '' }}
+          HAVE_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD != '' }}
+          HAVE_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID != '' }}
+          HAVE_HEARTH_RELEASE_ROLE_SEED: ${{ secrets.HEARTH_RELEASE_ROLE_SEED != '' }}
+          HAVE_HEARTH_UPDATE_URL: ${{ vars.HEARTH_UPDATE_URL != '' }}
+          HAVE_HEARTH_UPDATER_PUBKEY: ${{ vars.HEARTH_UPDATER_PUBKEY != '' }}
+          HAVE_HEARTH_ROOT_KEY_ID: ${{ vars.HEARTH_ROOT_KEY_ID != '' }}
+          HAVE_HEARTH_ROOT_PUBKEY_B64: ${{ vars.HEARTH_ROOT_PUBKEY_B64 != '' }}
+          HAVE_FEED_HOST: ${{ vars.FEED_HOST != '' }}
+          HAVE_FEED_USER: ${{ vars.FEED_USER != '' }}
+          HAVE_FEED_PATH: ${{ vars.FEED_PATH != '' }}
+          HAVE_FEED_KNOWN_HOSTS: ${{ vars.FEED_KNOWN_HOSTS != '' }}
+          HAVE_FEED_SSH_KEY: ${{ secrets.FEED_SSH_KEY != '' }}
+          HAVE_HEARTH_SNAPSHOT_SEED: ${{ secrets.HEARTH_SNAPSHOT_SEED != '' }}
+          HAVE_HEARTH_TIMESTAMP_SEED: ${{ secrets.HEARTH_TIMESTAMP_SEED != '' }}
 
   # ---- Stage 2: unit + integration tests -------------------------------------
   test:
@@ -163,7 +221,7 @@ jobs:
   reproducible-build:
     name: reproducible build
     needs: audit
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -196,7 +254,7 @@ jobs:
   fuzz:
     name: parser fuzzing (smoke)
     needs: audit
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))) || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -214,8 +272,19 @@ jobs:
     name: build (${{ matrix.platform }})
     needs:
       - audit
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+      - preflight
+    # A version tag is built only where it is released: the primary repository passes the tag on
+    # (publish-oss) and the public one builds it.
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && contains(vars.RELEASE_TARGETS, 'stable')))) || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
+    # Each channel's signing secrets live in its own environment: `beta` for main,
+    # `release-signing` for version tags only (P15.2, P15.3).
+    environment:
+      name: ${{ matrix.kind == 'desktop' && (startsWith(github.ref, 'refs/tags/v') && 'release-signing' || github.ref == 'refs/heads/main' && 'beta') || '' }}
+      deployment: false
+    permissions:
+      contents: read
+      id-token: write # Azure Artifact Signing without a stored secret
     strategy:
       fail-fast: false
       matrix:
@@ -225,6 +294,14 @@ jobs:
           - { platform: macos, os: macos-latest, target: aarch64-apple-darwin, kind: desktop }
           - { platform: ios, os: macos-latest, target: aarch64-apple-ios, kind: mobile }
           - { platform: android, os: ubuntu-latest, target: aarch64-linux-android, kind: mobile }
+    env:
+      # When this channel is published, anything unsigned or unset fails (AC-DESK-4, AC-REL-7).
+      HEARTH_SIGNING_REQUIRED: ${{ (github.ref == 'refs/heads/main' && contains(vars.RELEASE_TARGETS, 'beta')) || (startsWith(github.ref, 'refs/tags/v') && contains(vars.RELEASE_TARGETS, 'stable')) }}
+      HEARTH_UPDATE_CHANNEL: ${{ startsWith(github.ref, 'refs/tags/v') && 'stable' || 'beta' }}
+      HEARTH_UPDATE_URL: ${{ vars.HEARTH_UPDATE_URL }}
+      HEARTH_ROOT_KEY_ID: ${{ vars.HEARTH_ROOT_KEY_ID }}
+      HEARTH_ROOT_PUBKEY_B64: ${{ vars.HEARTH_ROOT_PUBKEY_B64 }}
+      HEARTH_UPDATER_PUBKEY: ${{ vars.HEARTH_UPDATER_PUBKEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
@@ -251,11 +328,10 @@ jobs:
           AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
           AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
       # Makes the installers, signs what it has credentials for and verifies the result
-      # (AC-DESK-4, AC-DESK-5). When beta or stable is published, anything unsigned fails.
+      # (AC-DESK-4, AC-DESK-5).
       - name: Make and sign the installers (Tauri)
         if: matrix.kind == 'desktop'
         env:
-          HEARTH_SIGNING_REQUIRED: ${{ github.ref == 'refs/heads/main' && (contains(vars.RELEASE_TARGETS, 'beta') || contains(vars.RELEASE_TARGETS, 'stable')) }}
           HEARTH_MSI_OFFLINE_WEBVIEW: "1"
           HEARTH_WIN_SIGN_MODE: ${{ matrix.platform == 'windows' && vars.AZURE_SIGNING_ACCOUNT != '' && 'production' || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -279,18 +355,57 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # ---- Stage 5b: build the Linux installers again on another machine (AC-CI-9) --
+  rebuild:
+    name: rebuild and compare (linux)
+    needs: build
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && contains(vars.RELEASE_TARGETS, 'stable')))) || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - name: Install Linux desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
+            libgtk-3-dev patchelf imagemagick
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-linux
+          path: ${{ runner.temp }}/first
+      - run: ci/desktop/rebuild.sh linux "$RUNNER_TEMP/first"
+      # What differs can only be found with both files at hand.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: rebuild-linux
+          path: dist
+          retention-days: 7
+
   # ---- Stage 6: sign artifacts (code signing + TUF, AC-CI-3) -----------------
   sign:
     name: sign artifacts
-    needs: build
+    outputs:
+      files: ${{ steps.files.outputs.list }}
+    # Nothing is signed that a second machine could not reproduce (AC-CI-9).
+    needs: [build, rebuild]
     # Release step, as on GitLab (.on-main-or-tag) and like publish-beta: pull
     # requests and other branches build and test installers but never sign them.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
+    environment:
+      name: ${{ startsWith(github.ref, 'refs/tags/v') && 'release-signing' || 'beta' }}
+      deployment: false
     permissions:
       contents: read
       id-token: write # keyless signing via Sigstore OIDC
-      attestations: write # SLSA build-provenance + SBOM attestations
+    env:
+      # When this channel is published, anything unsigned or unset fails (AC-DESK-4, AC-REL-7).
+      HEARTH_SIGNING_REQUIRED: ${{ (github.ref == 'refs/heads/main' && contains(vars.RELEASE_TARGETS, 'beta')) || (startsWith(github.ref, 'refs/tags/v') && contains(vars.RELEASE_TARGETS, 'stable')) }}
+      HEARTH_UPDATE_CHANNEL: ${{ startsWith(github.ref, 'refs/tags/v') && 'stable' || 'beta' }}
+      HEARTH_UPDATE_URL: ${{ vars.HEARTH_UPDATE_URL }}
+      HEARTH_ROOT_KEY_ID: ${{ vars.HEARTH_ROOT_KEY_ID }}
+      HEARTH_ROOT_PUBKEY_B64: ${{ vars.HEARTH_ROOT_PUBKEY_B64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -304,83 +419,156 @@ jobs:
           node: "false"
       - run: ci/jobs/sign.sh artifacts
         env:
-          HEARTH_RELEASE_ROLE_SEED: ${{ secrets.HEARTH_RELEASE_ROLE_SEED }}
-          HEARTH_ROOT_KEY_ID: ${{ vars.HEARTH_ROOT_KEY_ID }}
-          HEARTH_SIGNING_REQUIRED: ${{ contains(vars.RELEASE_TARGETS, 'beta') || contains(vars.RELEASE_TARGETS, 'stable') }}
-      # Artifact attestations need a public repository or a plan that supports
-      # them on private ones. Set the repository variable ATTESTATIONS_ENABLED=true
-      # once available; Sigstore signatures and TUF metadata are produced either way.
-      - name: Attestations unavailable
-        if: vars.ATTESTATIONS_ENABLED != 'true' && github.event.repository.private
-        run: echo "::notice::artifact attestations skipped (private repository; set ATTESTATIONS_ENABLED=true once the plan supports them)"
-      - name: Attest build provenance (SLSA)
-        if: vars.ATTESTATIONS_ENABLED == 'true' || !github.event.repository.private
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            artifacts/*.msi
-            artifacts/*.exe
-            artifacts/*.dmg
-            artifacts/*.AppImage
-            artifacts/*.deb
-            artifacts/libhearth_ffi*
-            artifacts/hearth-*.txt
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: vars.ATTESTATIONS_ENABLED == 'true' || !github.event.repository.private
-        with:
-          name: sbom
-          path: sbom
-      - name: Attest SBOM
-        if: vars.ATTESTATIONS_ENABLED == 'true' || !github.event.repository.private
-        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
-        with:
-          subject-path: |
-            artifacts/*.msi
-            artifacts/*.dmg
-            artifacts/*.AppImage
-            artifacts/*.deb
-            artifacts/libhearth_ffi*
-          sbom-path: sbom/sbom.cyclonedx.json
+          HEARTH_RELEASE_ROLE_SEED: ${{ env.HEARTH_SIGNING_REQUIRED == 'true' && secrets.HEARTH_RELEASE_ROLE_SEED || '' }}
+      - id: files
+        run: |
+          cd artifacts
+          ls | grep -E '\.(msi|exe|dmg|AppImage|deb|app\.tar\.gz)$|^libhearth_ffi\.[a-z]+$' |
+            jq -Rnc '"list=" + ([inputs] | tojson)' -r >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-release
           path: artifacts/
           if-no-files-found: error
 
-  # ---- Stage 7/8: publish beta, then stable after maintainer approval --------
+  # ---- Stage 6b: provenance and SBOM attestations, one pair per file (AC-CI-10) --
+  # GitHub offers them to public repositories, and to private ones on Enterprise Cloud only, where
+  # ATTESTATIONS_ENABLED=true switches them on.
+  attest:
+    name: attest ${{ matrix.file }}
+    needs: sign
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && (vars.ATTESTATIONS_ENABLED == 'true' || !github.event.repository.private)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # the identity that signs the attestations
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        file: ${{ fromJSON(needs.sign.outputs.files) }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-release
+          path: release
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/${{ matrix.file }}
+      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: release/${{ matrix.file }}
+          sbom-path: release/${{ matrix.file }}.cdx.json
+
+  # ---- Stage 6c: the GitHub Release of a version tag (P15.5, AC-LAUNCH-8) -------
+  # Every signed file with its checksum, signatures and SBOM, and releases.json for the website. It is
+  # filled as a draft, compared with what was built, and only then published.
+  github-release:
+    name: GitHub Release
+    needs: [sign, attest]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && contains(vars.RELEASE_TARGETS, 'stable')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-release
+          path: release
+      - run: scripts/verify-attestations.sh release "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: ci/jobs/github-release.sh release
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # ---- Stage 7: publish the channel's update feed (P15.3) ----------------------
   publish-beta:
     name: publish beta
     needs: sign
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(vars.RELEASE_TARGETS, 'beta')
     runs-on: ubuntu-latest
     environment: beta
+    # One writer at a time; update-feed.yml uses the same group.
+    concurrency:
+      group: feed-beta
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          node: "false"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: signed-release
           path: release
-      - run: ci/jobs/release-publish.sh beta release
+      - run: ci/jobs/feed-publish.sh publish release beta
         env:
-          RELEASE_SERVICE_URL: ${{ vars.RELEASE_SERVICE_URL }}
-          HEARTH_PUBLISH_TOKEN: ${{ secrets.HEARTH_PUBLISH_TOKEN }}
+          HEARTH_SNAPSHOT_SEED: ${{ secrets.HEARTH_SNAPSHOT_SEED }}
+          HEARTH_TIMESTAMP_SEED: ${{ secrets.HEARTH_TIMESTAMP_SEED }}
+          FEED_HOST: ${{ vars.FEED_HOST }}
+          FEED_USER: ${{ vars.FEED_USER }}
+          FEED_PATH: ${{ vars.FEED_PATH }}
+          FEED_PORT: ${{ vars.FEED_PORT }}
+          FEED_KNOWN_HOSTS: ${{ vars.FEED_KNOWN_HOSTS }}
+          FEED_SSH_KEY: ${{ secrets.FEED_SSH_KEY }}
+      # update-feed.yml signs again from this copy, never from the feed host's.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: feed-targets-beta
+          path: release/targets.json
+          if-no-files-found: error
+          retention-days: 90
+      - run: ci/jobs/feed-check.sh beta
+        env:
+          HEARTH_UPDATE_URL: ${{ vars.HEARTH_UPDATE_URL }}
 
   publish-stable:
     name: publish stable
-    needs: publish-beta
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(vars.RELEASE_TARGETS, 'stable')
+    # Apps are offered an update only once its release is public.
+    needs: [sign, github-release]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && contains(vars.RELEASE_TARGETS, 'stable')
     runs-on: ubuntu-latest
-    # Intended maintainer gate: required reviewers on the `production` environment. They need
-    # GitHub Enterprise on a private repository, so until then this job runs straight after
-    # publish-beta whenever RELEASE_TARGETS lists stable (launch readiness L-14a).
+    # Approval of a release belongs on `release-signing`, before anything is signed. `production`
+    # must have no required reviewers: update-feed.yml uses it several times a day.
     environment: production
+    # One writer at a time; update-feed.yml uses the same group.
+    concurrency:
+      group: feed-stable
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          node: "false"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: signed-release
           path: release
-      - run: ci/jobs/release-publish.sh stable release
+      - run: ci/jobs/feed-publish.sh publish release stable
         env:
-          RELEASE_SERVICE_URL: ${{ vars.RELEASE_SERVICE_URL }}
-          HEARTH_PUBLISH_TOKEN: ${{ secrets.HEARTH_PUBLISH_TOKEN }}
+          HEARTH_SNAPSHOT_SEED: ${{ secrets.HEARTH_SNAPSHOT_SEED }}
+          HEARTH_TIMESTAMP_SEED: ${{ secrets.HEARTH_TIMESTAMP_SEED }}
+          FEED_HOST: ${{ vars.FEED_HOST }}
+          FEED_USER: ${{ vars.FEED_USER }}
+          FEED_PATH: ${{ vars.FEED_PATH }}
+          FEED_PORT: ${{ vars.FEED_PORT }}
+          FEED_KNOWN_HOSTS: ${{ vars.FEED_KNOWN_HOSTS }}
+          FEED_SSH_KEY: ${{ secrets.FEED_SSH_KEY }}
+      # update-feed.yml signs again from this copy, never from the feed host's.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: feed-targets-stable
+          path: release/targets.json
+          if-no-files-found: error
+          retention-days: 90
+      - run: ci/jobs/feed-check.sh stable
+        env:
+          HEARTH_UPDATE_URL: ${{ vars.HEARTH_UPDATE_URL }}

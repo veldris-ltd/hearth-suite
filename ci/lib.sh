@@ -122,3 +122,29 @@ ci_pnpm_install() {
 # Repository root, whichever directory a job is started from.
 CI_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export CI_ROOT
+
+# The update metadata tool (crates/release). HEARTH_TUF_SIGN names a built one, for tests.
+ci_tuf() {
+  if [ -n "${HEARTH_TUF_SIGN:-}" ]; then "$HEARTH_TUF_SIGN" "$@"
+  else cargo run -q --release --locked -p hearth-release --bin hearth-tuf-sign -- "$@"
+  fi
+}
+
+# Where a channel's committed root files are; fails until its key ceremony has been held.
+ci_tuf_roots() {
+  local roots="${HEARTH_TUF_ROOT_DIR:-$CI_ROOT/ci/tuf/root}/$1"
+  if [ ! -f "$roots/1.root.json" ]; then
+    ci_error "$roots/1.root.json is missing: hold the root key ceremony first" >&2
+    return 1
+  fi
+  echo "$roots"
+}
+
+# Export the pins of a first root file as HEARTH_ROOT_KEY_ID and HEARTH_ROOT_PUBKEY_B64.
+ci_tuf_pin() {
+  local pins
+  pins="$(ci_tuf pins --file "$1")" || return 1
+  HEARTH_ROOT_KEY_ID="$(sed -n 's/^HEARTH_ROOT_KEY_ID=//p' <<<"$pins")"
+  HEARTH_ROOT_PUBKEY_B64="$(sed -n 's/^HEARTH_ROOT_PUBKEY_B64=//p' <<<"$pins")"
+  export HEARTH_ROOT_KEY_ID HEARTH_ROOT_PUBKEY_B64
+}

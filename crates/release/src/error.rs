@@ -42,6 +42,32 @@ pub enum Error {
         /// The version offered by the update.
         offered: u32,
     },
+
+    /// A role's metadata is past its expiry.
+    #[error("the {role} metadata expired at {expires}")]
+    Expired {
+        /// The TUF role.
+        role: &'static str,
+        /// Its expiry.
+        expires: String,
+    },
+
+    /// A role's metadata is older than one already accepted.
+    #[error(
+        "rollback rejected: {role} metadata version {offered} is older than {seen}, already seen"
+    )]
+    Replayed {
+        /// The TUF role.
+        role: &'static str,
+        /// The newest version accepted before.
+        seen: u32,
+        /// The version offered.
+        offered: u32,
+    },
+
+    /// The metadata or the pinned keys are not well formed or do not fit together.
+    #[error("invalid release metadata: {0}")]
+    Metadata(String),
 }
 
 /// Result alias for release operations.

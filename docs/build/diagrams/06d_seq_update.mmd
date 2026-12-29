@@ -1,14 +1,27 @@
 sequenceDiagram
+    actor Root as Root key holders (offline)
     participant CI as CI/CD Pipeline
-    participant Rel as Release Service (TUF)
-    participant CDN as CDN
+    participant Feed as Update feed (static files, per channel)
     participant App as Hearth Suite Client
     actor User
-    CI->>CI: build, test, SBOM, sign artifacts
-    CI->>Rel: publish signed metadata + hashes
-    Rel->>CDN: distribute artifacts
-    App->>Rel: check latest (signed metadata)
-    Rel-->>App: version + signatures
-    App->>CDN: download artifact
-    App->>App: verify signature + hash (TUF roots)
-    App-->>User: prompt to install verified update
+    Root->>CI: signed N.root.json, by pull request (yearly, 2 of 3 keys)
+    CI->>CI: build with pinned root keys, sign installers
+    CI->>CI: sign targets (90 days), snapshot (7 days), timestamp (1 day)
+    CI->>CI: run the client's own check
+    CI->>Feed: upload installers, then metadata
+    loop every 8 hours
+        CI->>Feed: snapshot and timestamp signed again from CI's own targets
+        CI->>Feed: fetch and check as a client
+    end
+    App->>Feed: root files after the pinned one, timestamp, snapshot, targets
+    Feed-->>App: signed metadata
+    App->>App: signatures, expiry, no older version than last seen
+    alt newer version
+        App-->>User: offer the update
+        User->>App: install
+        App->>Feed: download installer
+        App->>App: check minisign signature, SHA-256 and length
+        App-->>User: install and restart
+    else expired, tampered or older
+        App-->>User: refuse and say why
+    end

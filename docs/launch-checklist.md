@@ -9,9 +9,12 @@ criterion and to the automation that verifies it.
       Linux `.AppImage`/`.deb`, iOS, Android. _(AC-LAUNCH-1, AC-DESK-1, AC-MOB-4;
       CI `build` + `sign` jobs.)_
 - [ ] **Reproducible builds verified**, independent rebuild matches hashes.
-      _(AC-LAUNCH-2, AC-CI-4; CI `reproducible-build` job.)_
+      _(AC-LAUNCH-2, AC-CI-4, AC-CI-9; CI `reproducible-build` and `rebuild` jobs.)_
 - [ ] **SLSA provenance + SBOM attestations** attached to every artifact.
-      _(AC-LAUNCH-2; CI `sign` job: `attest-build-provenance`, `attest-sbom`.)_
+      _(AC-LAUNCH-2, AC-CI-10; CI `attest` job, checked with
+      `scripts/verify-attestations.sh`.)_
+- [ ] **GitHub Release complete**: every installer with its checksum, signatures and SBOM, and every
+      checksum matches. _(AC-LAUNCH-8; CI `github-release` job.)_
 - [ ] **No unsigned artifact** in the release. _(AC-CI-3; CI `sign` gate.)_
 - [ ] **TUF release metadata** published; client update verification tested.
       _(AC-DESK-3.)_

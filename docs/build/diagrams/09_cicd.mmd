@@ -3,12 +3,16 @@ flowchart LR
     lint --> test["Unit + integration tests"]
     test --> e2e["E2E (client smoke)"]
     e2e --> sbom["SBOM + dep audit\n(cargo audit, osv)"]
-    sbom --> build["Build matrix\nWin/macOS/Linux/iOS/Android"]
-    build --> sign["Sign artifacts\n(code signing + TUF)"]
-    sign --> rel_stage["Publish: beta channel"]
-    rel_stage --> approve{"Maintainer approval"}
-    approve -->|yes| rel_prod["Publish: stable channel"]
-    sign --> svcimg["Build service images"]
+    sbom --> export["hearth-app: export source\nmain or signed vX.Y.Z tag"]
+    export --> build["hearth-suite: same checks, then build\nWin/macOS/Linux/iOS/Android"]
+    build --> rebuild["Rebuild Linux and compare"]
+    rebuild --> approve{"Reviewer approval\n(version tags)"}
+    approve --> sign["Sign + SBOM\n(code signing, cosign, TUF)"]
+    sign --> attest["Attest\n(SLSA provenance, SBOM)"]
+    attest -->|main| rel_stage["Publish: beta channel"]
+    attest -->|version tag| release["GitHub Release\n(checksums compared first)"]
+    release --> rel_prod["Publish: stable channel"]
+    sbom --> svcimg["Build service images"]
     svcimg --> deploy_stg["Deploy: staging (k8s)"]
     deploy_stg --> approve2{"Approval"}
     approve2 -->|yes| deploy_prod["Deploy: prod (k8s)"]

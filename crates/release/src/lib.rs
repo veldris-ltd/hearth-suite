@@ -7,6 +7,9 @@
 //! Release Service (P3.3) uses to *produce* that metadata, so producer and
 //! consumer can never drift.
 //!
+//! The desktop client checks all four TUF roles through [`Repository::verify`]. The example below
+//! is the narrower check of `targets.json` alone, which release-service runs.
+//!
 //! The signature primitive is Hearth Suite's post-quantum ML-DSA-65, reached only
 //! through [`hearth_seal`], no cryptography is implemented here (`AC-SEC-6`).
 //!
@@ -34,16 +37,23 @@ mod channel;
 mod download;
 mod error;
 mod metadata;
+mod repository;
 mod roots;
+mod time;
 
 pub use channel::Channel;
 pub use download::artifact_name_from_url;
 pub use error::{Error, Result};
 pub use metadata::{
-    sign_targets, target_entry, Hashes, ReleaseMetadata, Signature, SignedTargets, TargetEntry,
-    VerifiedTargets,
+    sign_targets, sign_targets_for_old_clients, target_entry, Hashes, ReleaseMetadata, Signature,
+    SignedTargets, TargetEntry, VerifiedTargets,
+};
+pub use repository::{
+    add_signature, sign_pointer, unsigned, verify_roots, verify_targets, NamedKeys, Repository,
+    Role, RootPins, SeenVersions, SignedRoot, VerifiedRepository,
 };
 pub use roots::TrustedRoots;
+pub use time::utc;
 
 #[cfg(test)]
 mod tests {

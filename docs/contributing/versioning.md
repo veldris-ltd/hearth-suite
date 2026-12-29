@@ -64,6 +64,17 @@ an entry of its own, or packaging stops (`node scripts/release-notes.mjs --check
 `package.sh`). `node scripts/release-notes.mjs <version>` prints the notes, which the beta feed puts
 in the updater manifest.
 
+## Releasing
+
+- **Beta:** every push to `main` builds `X.Y.Z-beta.N` and, when beta publishing is on, puts it on the
+  beta feed.
+- **Stable:** a tag `vX.Y.Z` on `main` builds that version, publishes it as a
+  [GitHub Release](https://github.com/veldris-ltd/hearth-suite/releases) and then puts it on the stable
+  feed. The tag must match the workspace version, and the changelog needs an entry for it. The release
+  is compared with the signed files, by SHA-256, before anyone can see it.
+
+An app only ever takes updates from the channel it was built for.
+
 ---
 
 Hearth Suite is the property of Veldris Ltd., registered in England and Wales, company no.

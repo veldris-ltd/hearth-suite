@@ -34,12 +34,16 @@ compromised mirror serving a tampered artifact fails verification on the client.
   breaks signature/hash verification, proven by `crates/release` tests
   (`rejects_tampered_metadata`, `rejects_tampered_artifact`).
 
+## Limits
+
+The service serves `targets.json` only. Desktop apps also need the channel's root files, `snapshot.json`
+and `timestamp.json`, so they cannot update from it yet. Until it carries those roles, publish a feed
+of static files with `ci/jobs/feed-publish.sh`, on any HTTPS host.
+
 ## CI integration
 
-The CI signing step (`.github/workflows/ci.yml` → `sign` job) produces signed
-artifacts + TUF metadata; the `publish-beta` / `publish-stable` jobs POST the
-signed metadata to this service's `/{channel}/publish` endpoint (bearer token in
-`HEARTH_PUBLISH_TOKEN`).
+`ci/jobs/release-publish.sh` POSTs the signed `targets.json` to `/{channel}/publish` (bearer token in
+`HEARTH_PUBLISH_TOKEN`). The GitHub pipeline publishes static feeds instead; the GitLab one can use this.
 
 ## Run
 

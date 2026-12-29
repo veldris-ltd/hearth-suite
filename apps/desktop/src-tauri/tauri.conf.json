@@ -66,8 +66,8 @@
     "updater": {
       "active": true,
       "dialog": false,
-      "pubkey": "REPLACE_WITH_TUF_RELEASE_PUBKEY_AT_P3.3",
-      "endpoints": ["https://updates.hearth-suite.app/{{target}}/{{arch}}/{{current_version}}"],
+      "pubkey": "SET_AT_BUILD_FROM_HEARTH_UPDATER_PUBKEY",
+      "endpoints": ["https://updates.hearth-suite.app/stable/latest.json"],
       "windows": { "installMode": "passive" }
     }
   }
